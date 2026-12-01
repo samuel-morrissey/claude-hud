@@ -4,14 +4,17 @@
 Recebe os eventos dos hooks do Claude Code de qualquer máquina e os entrega à
 placa, que fica ligada só ao Wi-Fi.
 
-  POST /events   uma linha por evento: "<ms> <origem> <estado> <id>"
-  GET  /stream   eventos em Server-Sent Events: "data: <origem> <estado> <id>"
+  POST /events   uma linha por evento: "<ms> <origem> <estado> <id> [detalhes]"
+  GET  /stream   eventos em Server-Sent Events: "data: <origem> <estado> <id> [detalhes]"
   GET  /healthz  sem autenticação
 
 As duas primeiras rotas pedem "Authorization: Bearer <RELAY_TOKEN>".
 
+Os detalhes são itens "chave=valor" e, por último, "| texto": o que a sessão
+faz ou pergunta. O estado "info" só atualiza os detalhes de uma sessão aberta.
+
 Quem se conecta em /stream recebe primeiro "data: reset" e o estado atual de
-cada sessão, e depois os eventos conforme chegam.
+cada sessão, com os detalhes, e depois os eventos conforme chegam.
 """
 
 import hmac
@@ -21,8 +24,11 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
-STATES = {"start", "idle", "thinking", "working", "waiting", "done", "end"}
+STATES = {"start", "idle", "thinking", "working", "waiting", "done", "end", "info"}
 SOURCES = {"pc", "cloud", "phone"}
+# Detalhes que a placa conhece: projeto, % de contexto, custo em centavos e %
+# do limite de uso de 5 horas. Os subagentes ("a") são contados à parte.
+FIELDS = ("p", "c", "u", "l")
 
 # Mesmo prazo em que a placa dá uma sessão como morta.
 STALE_SECONDS = 30 * 60
@@ -33,6 +39,60 @@ TOMBSTONE_SECONDS = 60
 PING_SECONDS = 15
 MAX_BODY = 1024
 MAX_ID = 11
+MAX_PROJECT = 19
+MAX_TEXT = 100
+MAX_AGENTS = 99
+
+
+def parse_details(rest):
+    """Separa o que vem depois do id em itens, variação de subagentes e texto.
+
+    O texto é None quando a linha não traz a barra: o anterior continua valendo.
+    """
+    head, bar, tail = f" {rest} ".partition(" | ")
+    fields, agents = {}, None
+    for item in head.split():
+        key, equals, value = item.partition("=")
+        if not equals:
+            continue
+        if key == "p":
+            fields[key] = value[:MAX_PROJECT]
+        elif key in ("c", "l") and value.isdigit() and int(value) <= 100:
+            fields[key] = value
+        elif key == "u" and value.isdigit() and len(value) <= 9:
+            fields[key] = value
+        elif key == "a" and (value in ("+1", "-1") or value.isdigit()):
+            agents = value
+    return fields, agents, tail.strip()[:MAX_TEXT] if bar else None
+
+
+class Session:
+    """O que o recadeiro guarda de uma sessão aberta."""
+
+    def __init__(self, state, stamp, now):
+        self.state = state
+        self.stamp = stamp  # ms do emissor, no último evento de estado
+        self.changed = now  # quando entrou no estado atual
+        self.updated = now  # último evento recebido
+        self.fields = {}
+        self.agents = 0
+        self.text = ""
+
+    def count_agents(self, change):
+        if change == "+1":
+            self.agents = min(self.agents + 1, MAX_AGENTS)
+        elif change == "-1":
+            self.agents = max(self.agents - 1, 0)
+        elif change is not None:
+            self.agents = min(int(change), MAX_AGENTS)
+
+    def details(self):
+        items = [f"{key}={self.fields[key]}" for key in FIELDS if key in self.fields]
+        if self.agents:
+            items.append(f"a={self.agents}")
+        if self.text:
+            items.append(f"| {self.text}")
+        return "".join(f" {item}" for item in items)
 
 
 class Hub:
@@ -41,47 +101,78 @@ class Hub:
     def __init__(self, clock=time.time):
         self._clock = clock
         self._lock = threading.Lock()
-        self._sessions = {}  # (origem, id) -> [estado, ms do emissor, entrou no estado, último evento]
+        self._sessions = {}  # (origem, id) -> Session
         self._ended = {}  # (origem, id) -> (ms do emissor, quando encerrou)
         self._listeners = set()
 
     def publish(self, line):
         """Registra um evento. Devolve False quando a linha é inválida."""
-        parts = line.split()
-        if len(parts) != 4 or not parts[0].isdigit():
+        parts = line.split(maxsplit=4)
+        if len(parts) < 4 or not parts[0].isdigit():
             return False
         stamp, source, state, session = int(parts[0]), parts[1], parts[2], parts[3][:MAX_ID]
         if source not in SOURCES or state not in STATES:
             return False
+        fields, agents, text = parse_details(parts[4] if len(parts) > 4 else "")
 
         now = self._clock()
         key = (source, session)
         with self._lock:
             self._prune(now)
-            # Os hooks rodam em paralelo e podem chegar fora de ordem. Vale a
-            # hora de quem emitiu; o que chega atrasado é descartado.
             current = self._sessions.get(key)
-            if current and stamp < current[1]:
-                return True
-            if key in self._ended and stamp <= self._ended[key][0]:
-                return True
 
-            if state == "end":
-                self._sessions.pop(key, None)
-                self._ended[key] = (stamp, now)
+            if state == "info":
+                # Medidas não têm ordem que importe, e não abrem sessão.
+                if not current:
+                    return True
+                current.updated = now
             else:
-                if state == "start":
-                    state = "idle"
-                changed = current[2] if current and current[0] == state else now
-                self._sessions[key] = [state, stamp, changed, now]
+                # Os hooks rodam em paralelo e podem chegar fora de ordem. Vale
+                # a hora de quem emitiu; o que chega atrasado é descartado.
+                if current and stamp < current.stamp:
+                    return True
+                if key in self._ended and stamp <= self._ended[key][0]:
+                    return True
 
-            event = f"{source} {state} {session}"
-            for listener in list(self._listeners):
-                try:
-                    listener.put_nowait(event)
-                except queue.Full:
-                    self._listeners.discard(listener)
+                if state == "end":
+                    self._sessions.pop(key, None)
+                    self._ended[key] = (stamp, now)
+                    self._send(f"{source} end {session}")
+                    return True
+
+                starting = state == "start"
+                if starting:
+                    state = "idle"
+                if not current:
+                    current = self._sessions[key] = Session(state, stamp, now)
+                elif current.state != state:
+                    current.state = state
+                    current.changed = now
+                current.stamp = stamp
+                current.updated = now
+                if starting:
+                    current.agents = 0
+
+            current.fields.update(fields)
+            current.count_agents(agents)
+            if text is not None:
+                current.text = text
+
+            # A placa recebe o que mudou neste evento, não a sessão inteira.
+            items = [f"{name}={value}" for name, value in fields.items()]
+            if agents is not None:
+                items.append(f"a={agents}")
+            if text is not None:
+                items.append(f"| {text}".rstrip())
+            self._send(" ".join([source, state, session] + items))
         return True
+
+    def _send(self, event):
+        for listener in list(self._listeners):
+            try:
+                listener.put_nowait(event)
+            except queue.Full:
+                self._listeners.discard(listener)
 
     def subscribe(self):
         """Devolve a fila de um novo ouvinte, já com o estado atual."""
@@ -90,10 +181,11 @@ class Hub:
         with self._lock:
             self._prune(now)
             listener.put_nowait("reset")
-            for (source, session), (state, _stamp, changed, _updated) in sorted(self._sessions.items()):
-                if state == "done" and now - changed > DONE_SECONDS:
+            for (source, session), current in sorted(self._sessions.items()):
+                state = current.state
+                if state == "done" and now - current.changed > DONE_SECONDS:
                     state = "idle"
-                listener.put_nowait(f"{source} {state} {session}")
+                listener.put_nowait(f"{source} {state} {session}{current.details()}")
             self._listeners.add(listener)
         return listener
 
@@ -102,7 +194,7 @@ class Hub:
             self._listeners.discard(listener)
 
     def _prune(self, now):
-        for key in [k for k, v in self._sessions.items() if now - v[3] > STALE_SECONDS]:
+        for key in [k for k, v in self._sessions.items() if now - v.updated > STALE_SECONDS]:
             del self._sessions[key]
         for key in [k for k, v in self._ended.items() if now - v[1] > TOMBSTONE_SECONDS]:
             del self._ended[key]
