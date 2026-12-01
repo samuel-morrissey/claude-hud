@@ -3,18 +3,25 @@
 #
 # Uso, como hook: claude-hud-hook <estado>
 #   estado: start | thinking | working | waiting | done | end
+#           subagent-start | subagent-stop   um subagente a mais ou a menos
+#           stats   contexto, custo e limite de uso; lê o JSON da linha de
+#                   status, e é chamado pelo claude-hud-statusline
 #
 # Lê da entrada padrão o JSON que o Claude Code entrega aos hooks. Nunca falha
 # nem trava: sem ter para onde mandar, sai em silêncio.
 #
 # Com CLAUDE_HUD_URL definida, o evento vai para o recadeiro, que o entrega à
-# placa pelo Wi-Fi. Sem ela, vai direto para a serial USB da placa.
+# placa pelo Wi-Fi. Sem ela, vai direto para a serial USB da placa. Com as
+# duas, CLAUDE_HUD_URL e CLAUDE_HUD_DEVICE, vai pelos dois caminhos.
 #
 # Variáveis, do ambiente ou de ~/.config/claude-hud/env:
-#   CLAUDE_HUD_SOURCE  origem mostrada no visor: pc (padrão), cloud ou phone
+#   CLAUDE_HUD_SOURCE  origem mostrada na tela: pc (padrão), cloud ou phone
 #   CLAUDE_HUD_URL     endereço do recadeiro, como https://hud.example.com
 #   CLAUDE_HUD_TOKEN   segredo do recadeiro
-#   CLAUDE_HUD_DEVICE  porta serial da placa; por padrão, a primeira Espressif
+#   CLAUDE_HUD_DEVICE  porta serial da placa; sem recadeiro, o padrão é a
+#                      primeira placa Espressif
+#   CLAUDE_HUD_DETAIL  0 para não mandar o texto do que a sessão faz (comandos,
+#                      nomes de arquivo, começo dos pedidos e das respostas)
 
 state=${1:-}
 [ -n "$state" ] || exit 0
@@ -29,38 +36,118 @@ config=${XDG_CONFIG_HOME:-$HOME/.config}/claude-hud/env
 
 source_name=${CLAUDE_HUD_SOURCE:-pc}
 session=-
+extras=
+text=
+
+case $state in
+  subagent-start) state=info extras=" a=+1" ;;
+  subagent-stop) state=info extras=" a=-1" ;;
+esac
+
+# Monta, a partir do JSON do hook, quatro linhas: o id da sessão, o estado, os
+# itens "chave=valor" e o texto (vazio quando o texto anterior deve ficar).
+# shellcheck disable=SC2016
+describe='
+def clean: tostring | gsub("[[:cntrl:]]+"; " ") | gsub("\\s+"; " ") | sub("^ "; "") | sub(" $"; "");
+def cut($n): if length > $n then .[0:$n - 1] + "…" else . end;
+def base: tostring | split("/") | map(select(. != "")) | last // "";
+
+def tool_text:
+  .tool_name as $tool | (.tool_input // {}) as $in |
+  if $tool == "Bash" then $in.description // ("$ " + ($in.command // ""))
+  elif $tool == "Read" then "Lendo " + ($in.file_path | base)
+  elif $tool == "Write" then "Escrevendo " + ($in.file_path | base)
+  elif $tool == "Edit" or $tool == "MultiEdit" or $tool == "NotebookEdit"
+    then "Editando " + ($in.file_path // $in.notebook_path | base)
+  elif $tool == "Grep" or $tool == "Glob" then "Buscando " + ($in.pattern // "")
+  elif $tool == "Agent" or $tool == "Task" then "Agente: " + ($in.description // "")
+  elif $tool == "WebSearch" then "Pesquisando " + ($in.query // "")
+  elif $tool == "WebFetch" then "Lendo " + ($in.url // "" | sub("^https?://"; "") | split("/")[0] // "")
+  elif $tool == "Skill" then "Skill " + ($in.skill // "")
+  elif $tool == "AskUserQuestion" then $in.questions[0].question? // "Pergunta para você"
+  elif $tool == "ExitPlanMode" then "Plano pronto para você revisar"
+  elif ($tool // "" | startswith("mcp__")) then ($tool | split("__") | "\(.[1]): \(.[2] // "")")
+  else $tool // ""
+  end;
+
+(if $state == "working" and (.tool_name == "AskUserQuestion" or .tool_name == "ExitPlanMode")
+ then "waiting" else $state end) as $out |
+
+((.cwd // .workspace.current_dir // "") | base | gsub("[^A-Za-z0-9._-]"; "-") | .[0:19]) as $project |
+
+(if $state == "stats" then
+   [ (.context_window.used_percentage // empty | floor | "c=\(.)"),
+     (.cost.total_cost_usd // empty | . * 100 | round | "u=\(.)"),
+     (.rate_limits.five_hour.used_percentage // empty | floor | "l=\(.)") ]
+ else [] end) as $stats |
+
+# null: o texto anterior fica. "": o texto é apagado.
+(if $detail == "0" or $state == "stats" or $state == "info" then null
+ elif $state == "working" then tool_text
+ elif $state == "thinking" then (if .hook_event_name == "UserPromptSubmit" then .prompt // "" else null end)
+ elif $state == "waiting" then (if .notification_type == "permission_prompt" then null else .message // null end)
+ elif $state == "done" then .last_assistant_message // ""
+ else ""
+ end) as $text |
+
+(.session_id // "-")[0:8],
+(if $state == "stats" then "info" else $out end),
+([ (if $project != "" then "p=" + $project else empty end) ] + $stats | map(" " + .) | join("")),
+(if $text == null then "" else "| " + ($text | clean | cut(90)) end)
+'
 
 if [ ! -t 0 ] && command -v jq >/dev/null 2>&1; then
   payload=$(cat)
-  session=$(jq -r '(.session_id // "-")[0:8]' <<<"$payload" 2>/dev/null)
-  # Uma pergunta ao usuário é uma ferramenta, mas quem trabalha agora é a pessoa.
-  if [ "$state" = working ]; then
-    tool=$(jq -r '.tool_name // ""' <<<"$payload" 2>/dev/null)
-    case $tool in
-      AskUserQuestion | ExitPlanMode) state=waiting ;;
-    esac
+  mapfile -t fields < <(jq -r --arg state "$state" --arg detail "${CLAUDE_HUD_DETAIL:-1}" "$describe" <<<"$payload" 2>/dev/null)
+  if [ "${#fields[@]}" -ge 4 ]; then
+    session=${fields[0]:--}
+    state=${fields[1]}
+    extras=${fields[2]}$extras
+    text=${fields[3]}
   fi
 fi
+# Sem jq ou sem JSON, não há medidas para mandar.
+[ "$state" = stats ] && exit 0
 
-event="$source_name $state ${session:--}"
+cache=${XDG_RUNTIME_DIR:-/tmp}/claude-hud
+case $state in
+  info)
+    # A linha de status é redesenhada muito mais vezes do que as medidas mudam.
+    if [ "${1:-}" = stats ]; then
+      # No começo da sessão ainda não há o que medir.
+      [[ $extras == *[cul]=* ]] || exit 0
+      [ "$(cat "$cache/$session" 2>/dev/null)" = "$extras" ] && exit 0
+      mkdir -p "$cache" 2>/dev/null && printf '%s' "$extras" >"$cache/$session"
+    fi
+    ;;
+  end) rm -f "$cache/$session" 2>/dev/null ;;
+esac
 
-if [ -n "${CLAUDE_HUD_URL:-}" ]; then
-  curl --silent --max-time 4 --output /dev/null \
-    --header "Authorization: Bearer ${CLAUDE_HUD_TOKEN:-}" \
-    --data "$stamp $event" "${CLAUDE_HUD_URL%/}/events" 2>/dev/null
-  exit 0
-fi
+# O recadeiro e a placa de antes dos detalhes só entendem este começo.
+basic="$source_name $state $session"
+event="$basic$extras${text:+ ${text% }}"
 
 device=${CLAUDE_HUD_DEVICE:-}
-if [ -z "$device" ]; then
+if [ -z "$device" ] && [ -z "${CLAUDE_HUD_URL:-}" ]; then
   for candidate in /dev/serial/by-id/usb-Espressif_USB_JTAG_serial_debug_unit_*; do
     [ -e "$candidate" ] && device=$candidate && break
   done
 fi
-[ -n "$device" ] && [ -w "$device" ] || exit 0
+if [ -n "$device" ] && [ -w "$device" ]; then
+  # Sem eco: com ele, o que a placa escreve voltaria para ela como comando.
+  stty -F "$device" 115200 raw -echo -hupcl 2>/dev/null
+  timeout 1 bash -c 'printf "%s\n" "$1" >"$2"' _ "$event" "$device" 2>/dev/null
+fi
 
-# Sem eco: com ele, o que a placa escreve voltaria para ela como comando.
-stty -F "$device" 115200 raw -echo -hupcl 2>/dev/null
-
-timeout 1 bash -c 'printf "%s\n" "$1" >"$2"' _ "$event" "$device" 2>/dev/null
+if [ -n "${CLAUDE_HUD_URL:-}" ]; then
+  post() {
+    curl --silent --max-time 4 --output /dev/null --write-out '%{http_code}' \
+      --header "Authorization: Bearer ${CLAUDE_HUD_TOKEN:-}" \
+      --data "$stamp $1" "${CLAUDE_HUD_URL%/}/events" 2>/dev/null
+  }
+  # Um recadeiro antigo recusa a linha com detalhes; o estado ainda cabe nele.
+  if [ "$(post "$event")" = 400 ] && [ "$state" != info ] && [ "$event" != "$basic" ]; then
+    post "$basic" >/dev/null
+  fi
+fi
 exit 0

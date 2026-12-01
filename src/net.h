@@ -6,6 +6,9 @@
 
 namespace net {
 
+// Tamanho de uma linha de evento, com o terminador.
+constexpr size_t kEventSize = 200;
+
 // Lê a configuração gravada e, se houver, começa a conectar.
 void begin();
 

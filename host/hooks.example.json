@@ -1,28 +1,35 @@
 {
+  "statusLine": {"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-statusline"},
   "hooks": {
     "SessionStart": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook start", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook start", "async": true}] }
     ],
     "UserPromptSubmit": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook thinking", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook thinking", "async": true}] }
     ],
     "PreToolUse": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook working", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook working", "async": true}] }
     ],
     "PostToolUse": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook thinking", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook thinking", "async": true}] }
     ],
     "Notification": [
       {
         "matcher": "permission_prompt|elicitation_dialog",
-        "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook waiting", "async": true }]
+        "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook waiting", "async": true}]
       }
     ],
     "Stop": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook done", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook done", "async": true}] }
     ],
     "SessionEnd": [
-      { "hooks": [{ "type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook end", "async": true }] }
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook end", "async": true}] }
+    ],
+    "SubagentStart": [
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook subagent-start", "async": true}] }
+    ],
+    "SubagentStop": [
+      { "hooks": [{"type": "command", "command": "/caminho/para/claude-hud/host/claude-hud-hook subagent-stop", "async": true}] }
     ]
   }
 }

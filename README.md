@@ -10,7 +10,18 @@ De cima para baixo: dormindo, parado, pensando, trabalhando, esperando você e
 terminou. O ícone à direita diz de onde vem a sessão (PC, nuvem ou celular) e o
 número, quantas sessões estão abertas.
 
+Em uma tela maior, o boneco divide o espaço com o que a sessão está fazendo:
+
+![Telas do painel](docs/preview-wide.png)
+
 ## Hardware
+
+O firmware roda em duas placas. `ENV` escolhe qual delas o `make` compila e
+grava.
+
+### Visor: ESP32-C3 com ST7735 de 96x54 (`ENV=esp32c3`, o padrão)
+
+Mostra só o boneco da sessão mais urgente.
 
 - ESP32-C3 com USB nativo (USB-Serial/JTAG)
 - Visor ST7735 de 96x54, SPI de 4 fios, sem CS nem RST ligados
@@ -21,10 +32,48 @@ número, quantas sessões estão abertas.
 | SDA   | 5    |
 | D/C   | 7    |
 
-Pinos e calibração do recorte visível ficam em `src/config.h`.
+Pinos e calibração do recorte visível ficam em `src/small/config.h`.
 
 Sem CS, o visor não tem como retomar o alinhamento dos bytes. Se a imagem
 congelar, desligue a placa da energia por alguns segundos e ligue de novo.
+
+### Painel: Waveshare ESP32-C6-LCD-1.47 (`ENV=esp32c6`)
+
+Tela ST7789 de 320x172, LED colorido e botão BOOT, tudo já na placa. Pinos,
+brilho e orientação ficam em `src/wide/config.h`.
+
+A página de destaque mostra uma sessão por inteiro e um resumo das outras:
+
+- o estado, o projeto (a pasta de trabalho) e há quanto tempo está assim
+- o que ela faz agora: o comando, o arquivo, a busca. Quando ela espera por
+  você, a pergunta ou o comando que pede permissão
+- a janela de contexto em uso, o custo e os subagentes rodando
+
+A página de lista mostra até 8 sessões, uma por linha, e o quanto do limite de
+uso de 5 horas já foi.
+
+| Botão BOOT  | Efeito                                                        |
+| ----------- | ------------------------------------------------------------- |
+| Toque       | Destaca a sessão seguinte; depois da última, volta à mais urgente |
+| Toque longo | Troca entre destaque e lista                                  |
+
+Sem toques por 30 segundos, o destaque volta sozinho para a sessão mais
+urgente.
+
+O LED diz o estado da sessão mais urgente sem que você olhe para a tela:
+
+| LED               | Estado         |
+| ----------------- | -------------- |
+| Vermelho piscando | Esperando você |
+| Laranja           | Trabalhando    |
+| Azul, respirando  | Pensando       |
+| Verde             | Terminou       |
+| Apagado           | Parado         |
+
+Se as cores saírem trocadas, a placa tem um LED de outra ordem: mude
+`LED_ORDER` em `src/wide/config.h`.
+
+Com tudo parado há 5 minutos, a tela escurece.
 
 ## Como funciona
 
@@ -42,16 +91,29 @@ pode aparecer no visor.
 Um evento é uma linha:
 
 ```
-<origem> <estado> [id]
+<origem> <estado> [id] [chave=valor ...] [| texto]
 ```
 
 - `origem`: `pc`, `cloud` ou `phone`
-- `estado`: `start`, `idle`, `thinking`, `working`, `waiting`, `done` ou `end`
+- `estado`: `start`, `idle`, `thinking`, `working`, `waiting`, `done`, `end`
+  ou `info`, que só atualiza os detalhes de uma sessão aberta
 - `id`: identificador da sessão, até 11 caracteres
+- `texto`: o que a sessão faz ou pergunta. Sem a barra, o texto anterior fica;
+  com a barra e nada depois, ele é apagado
 
-A placa guarda até 8 sessões e mostra a mais urgente: esperando você, depois
-trabalhando, pensando, terminou e parado. Uma sessão sem eventos há 30 minutos
-é descartada. Sem conexão com o recadeiro, aparecem barrinhas de sinal
+| Chave | Valor                                             |
+| ----- | ------------------------------------------------- |
+| `p`   | projeto: o nome da pasta de trabalho              |
+| `c`   | % da janela de contexto em uso                    |
+| `u`   | custo acumulado, em centavos de dólar             |
+| `a`   | subagentes rodando; `a=+1` e `a=-1` somam e tiram |
+| `l`   | % do limite de uso de 5 horas                     |
+
+O visor pequeno só usa a origem, o estado e o id; o resto é para o painel.
+
+A placa guarda até 8 sessões e põe em destaque a mais urgente: esperando você,
+depois trabalhando, pensando, terminou e parado. Uma sessão sem eventos há 30
+minutos é descartada. Sem conexão com o recadeiro, aparecem barrinhas de sinal
 riscadas no canto.
 
 | Hook do Claude Code              | Estado     |
@@ -64,6 +126,17 @@ riscadas no canto.
 | `Notification` de permissão      | `waiting`  |
 | `Stop`                           | `done`     |
 | `SessionEnd`                     | `end`      |
+| `SubagentStart`, `SubagentStop`  | `info`, com `a=+1` ou `a=-1` |
+
+Contexto, custo e limite de uso não chegam aos hooks: o Claude Code só os
+entrega à linha de status. Por isso `host/claude-hud-statusline` entra no
+lugar dela, manda as medidas como `info` e chama a linha de status que você já
+usava.
+
+O texto de cada evento sai do que o hook recebe: a descrição ou o comando do
+Bash, o nome do arquivo lido ou editado, o começo do seu pedido e o começo da
+resposta final. Tudo isso passa pelo recadeiro e aparece na tela. Para mandar
+só os estados, defina `CLAUDE_HUD_DETAIL=0`.
 
 ## Instalação
 
@@ -85,9 +158,14 @@ Requer [PlatformIO](https://platformio.org/). Grave o firmware e depois a
 configuração de rede, com a placa ligada por USB:
 
 ```sh
-make flash
+make flash              # visor ESP32-C3
+make flash ENV=esp32c6  # painel ESP32-C6
 host/claude-hud-setup
 ```
+
+As duas placas usam versões diferentes do núcleo Arduino, e o PlatformIO guarda
+uma só. Ao trocar de `ENV`, ele baixa a outra de novo, e a primeira compilação
+do painel pode falhar no meio da troca: repita o comando.
 
 O `claude-hud-setup` pergunta o nome e a senha do Wi-Fi (só 2,4 GHz) e lê o
 endereço e o segredo do recadeiro de `~/.config/claude-hud/env`. Tudo fica
@@ -111,8 +189,10 @@ CLAUDE_HUD_URL=https://hud.example.com
 CLAUDE_HUD_TOKEN=<o RELAY_TOKEN>
 ```
 
-Copie os hooks de `host/hooks.example.json` para `~/.claude/settings.json`,
-trocando o caminho pelo deste repositório. O script depende de `jq` e `curl`.
+Copie os hooks e a linha de status de `host/hooks.example.json` para
+`~/.claude/settings.json`, trocando o caminho pelo deste repositório. Se você
+já tem uma linha de status, ponha o comando dela depois de
+`claude-hud-statusline`. Os scripts dependem de `jq` e `curl`.
 
 Para testar sem o Claude Code:
 
@@ -123,6 +203,12 @@ echo '{"session_id":"teste"}' | host/claude-hud-hook end
 
 Sem `CLAUDE_HUD_URL`, o hook escreve direto na serial USB da placa, o que
 dispensa recadeiro e Wi-Fi quando placa e Claude Code estão na mesma máquina.
+
+Com `CLAUDE_HUD_URL` e `CLAUDE_HUD_DEVICE`, o evento vai pelos dois caminhos.
+A placa usa a serial enquanto não alcança o recadeiro e, depois de conectada,
+só o que vem dele. Com `CLAUDE_HUD_DEVICE` definida, tire a placa da USB ou
+comente a linha antes de gravar um firmware: o hook escreve na mesma porta que
+o gravador usa.
 
 ## Serial
 
@@ -136,14 +222,18 @@ Com a placa no USB, a serial aceita os mesmos eventos e mais:
 | `set <item> <valor>` | grava `ssid`, `pass`, `host` ou `token`        |
 | `apply`              | reconecta com o que foi gravado                |
 | `status`             | estado da rede, sem revelar senha nem segredo  |
+| `click`, `hold`      | no painel, o mesmo que um toque curto ou longo no botão |
+
+`tools/shot.py tela.png` pede um `shot` à placa e grava a imagem.
 
 ## Desenvolvimento
 
-O desenho (`src/render.cpp`) e o controle das sessões (`src/tracker.cpp`) não
-dependem de Arduino e compilam no PC.
+O desenho (`src/small/render.cpp` e `src/wide/render.cpp`) e o controle das
+sessões (`src/tracker.cpp`) não dependem de Arduino e compilam no PC.
 
 ```sh
 make test      # testes do controle de sessões e do recadeiro
-make preview   # gera out/preview.png com quadros de cada estado
-make firmware  # compila o firmware
+make preview   # gera out/preview.png e out/preview-wide.png
+make firmware  # compila o firmware (ENV=esp32c6 para o painel)
+make font      # refaz as letras do painel (src/wide/font.h)
 ```

@@ -4,20 +4,26 @@
 
 #include <stdint.h>
 
-#include "render.h"
+#include "hud.h"
 
 namespace hud {
 
 class Tracker {
  public:
-  // Linha no formato "<origem> <estado> [id]", ou "reset", que esquece todas
-  // as sessões.
+  // Linha no formato "<origem> <estado> [id] [chave=valor ...] [| texto]", ou
+  // "reset", que esquece todas as sessões.
   //   origem: pc | cloud | phone
-  //   estado: start | idle | thinking | working | waiting | done | end
-  // Devolve false quando a linha não é um evento válido.
+  //   estado: start | idle | thinking | working | waiting | done | end | info
+  //   chaves: p=projeto  c=% de contexto  u=custo em centavos
+  //           a=subagentes (ou a=+1, a=-1)  l=% do limite de 5 horas
+  //   texto:  o que a sessão faz ou pergunta; sem a barra, o texto anterior
+  //           fica; com a barra e nada depois, ele é apagado
+  // "info" só atualiza os dados de uma sessão já conhecida, sem mudar o
+  // estado. Devolve false quando a linha não é um evento válido.
   bool handle(const char* line, uint32_t now);
 
   View view(uint32_t now);
+  void scene(uint32_t now, Scene* out);
 
  private:
   struct Session {
@@ -27,14 +33,20 @@ class Tracker {
     State state = State::Idle;
     uint32_t since = 0;    // quando entrou no estado atual
     uint32_t updated = 0;  // último evento recebido
+    char project[20] = "";
+    char text[128] = "";
+    uint8_t context = kUnknown;
+    uint32_t cents = 0;
+    uint8_t agents = 0;
   };
 
-  static constexpr int kMax = 8;
-  Session sessions_[kMax];
+  Session sessions_[kMaxSessions];
+  uint8_t limit_ = kUnknown;
 
   Session* find(Source source, const char* id);
   Session* allocate(uint32_t now);
   void expire(uint32_t now);
+  const Session* most_urgent(uint32_t now) const;
 };
 
 }  // namespace hud

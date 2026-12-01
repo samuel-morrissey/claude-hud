@@ -2,6 +2,7 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <cstring>
 
 #include "../src/tracker.h"
 
@@ -120,6 +121,139 @@ static void aceita_linha_sem_id_e_com_fim_de_linha() {
   CHECK(t.view(11).state == State::Done);
 }
 
+static void guarda_projeto_texto_e_medidas() {
+  Tracker t;
+  CHECK(t.handle("pc working abc p=claude-hud c=42 u=123 l=63 | Editando render.cpp", 0));
+  Scene s;
+  t.scene(1000, &s);
+  CHECK(s.count == 1);
+  CHECK(s.limit == 63);
+  CHECK(s.rows[0].state == State::Working);
+  CHECK(s.rows[0].since == 1000);
+  CHECK(std::strcmp(s.rows[0].id, "abc") == 0);
+  CHECK(std::strcmp(s.rows[0].project, "claude-hud") == 0);
+  CHECK(std::strcmp(s.rows[0].text, "Editando render.cpp") == 0);
+  CHECK(s.rows[0].context == 42);
+  CHECK(s.rows[0].cents == 123);
+}
+
+static void sessao_nova_ainda_nao_tem_medidas() {
+  Tracker t;
+  t.handle("pc working abc", 0);
+  Scene s;
+  t.scene(1, &s);
+  CHECK(s.limit == kUnknown);
+  CHECK(s.rows[0].context == kUnknown);
+  CHECK(s.rows[0].cents == 0);
+  CHECK(s.rows[0].project[0] == '\0');
+  CHECK(s.rows[0].text[0] == '\0');
+}
+
+static void texto_fica_ate_ser_trocado_ou_apagado() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working abc | Rodando make test", 0);
+  // Pedido de permissão: chega sem texto, e o que está em jogo é o comando.
+  t.handle("pc waiting abc", 10);
+  t.scene(20, &s);
+  CHECK(s.rows[0].state == State::Waiting);
+  CHECK(std::strcmp(s.rows[0].text, "Rodando make test") == 0);
+  t.handle("pc working abc | Lendo a.txt", 30);
+  t.scene(40, &s);
+  CHECK(std::strcmp(s.rows[0].text, "Lendo a.txt") == 0);
+  t.handle("pc done abc |", 50);
+  t.scene(60, &s);
+  CHECK(s.rows[0].text[0] == '\0');
+}
+
+static void texto_longo_nao_corta_caractere_pelo_meio() {
+  Tracker t;
+  char line[400] = "pc working abc | ";
+  // 126 letras e um "é": o segundo byte do acento não cabe.
+  for (int i = 0; i < 126; i++) std::strcat(line, "a");
+  std::strcat(line, "\xC3\xA9 resto");
+  t.handle(line, 0);
+  Scene s;
+  t.scene(1, &s);
+  CHECK(std::strlen(s.rows[0].text) == 126);
+  CHECK(s.rows[0].text[125] == 'a');
+}
+
+static void info_atualiza_sem_mudar_o_estado() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working abc | Lendo a.txt", 0);
+  CHECK(t.handle("pc info abc c=80 u=1050", 5000));
+  t.scene(6000, &s);
+  CHECK(s.rows[0].state == State::Working);
+  CHECK(s.rows[0].since == 6000);
+  CHECK(s.rows[0].context == 80);
+  CHECK(s.rows[0].cents == 1050);
+  CHECK(std::strcmp(s.rows[0].text, "Lendo a.txt") == 0);
+}
+
+static void info_de_sessao_desconhecida_nao_cria_sessao() {
+  Tracker t;
+  CHECK(t.handle("pc info abc c=80", 0));
+  CHECK(t.view(1).sessions == 0);
+}
+
+static void conta_subagentes() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working abc", 0);
+  t.handle("pc info abc a=-1", 1);
+  t.scene(2, &s);
+  CHECK(s.rows[0].agents == 0);
+  t.handle("pc info abc a=+1", 3);
+  t.handle("pc info abc a=+1", 4);
+  t.handle("pc info abc a=-1", 5);
+  t.scene(6, &s);
+  CHECK(s.rows[0].agents == 1);
+  t.handle("pc thinking abc a=3", 7);
+  t.scene(8, &s);
+  CHECK(s.rows[0].agents == 3);
+  t.handle("pc start abc", 9);
+  t.scene(10, &s);
+  CHECK(s.rows[0].agents == 0);
+}
+
+static void ignora_medida_invalida_e_chave_desconhecida() {
+  Tracker t;
+  Scene s;
+  CHECK(t.handle("pc working abc c=250 u=x z=9 solto p=proj", 0));
+  t.scene(1, &s);
+  CHECK(s.rows[0].context == kUnknown);
+  CHECK(s.rows[0].cents == 0);
+  CHECK(std::strcmp(s.rows[0].project, "proj") == 0);
+}
+
+static void lista_em_ordem_estavel_e_aponta_a_mais_urgente() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working a", 0);
+  t.handle("cloud thinking b", 10);
+  t.handle("phone idle c", 20);
+  t.scene(30, &s);
+  CHECK(s.count == 3);
+  CHECK(std::strcmp(s.rows[0].id, "a") == 0);
+  CHECK(std::strcmp(s.rows[2].id, "c") == 0);
+  CHECK(s.urgent == 0);
+
+  t.handle("phone waiting c", 40);
+  t.scene(50, &s);
+  CHECK(std::strcmp(s.rows[0].id, "a") == 0);
+  CHECK(s.urgent == 2);
+}
+
+static void sessao_parada_ha_muito_tempo_dorme_na_lista() {
+  Tracker t;
+  Scene s;
+  t.handle("pc idle a", 0);
+  t.scene(6 * kMinute, &s);
+  CHECK(s.rows[0].state == State::Sleep);
+}
+
 static void reset_esquece_todas_as_sessoes() {
   Tracker t;
   t.handle("pc working a", 0);
@@ -127,6 +261,16 @@ static void reset_esquece_todas_as_sessoes() {
   CHECK(t.handle("reset", 10));
   CHECK(t.view(20).sessions == 0);
   CHECK(t.view(20).state == State::Sleep);
+}
+
+static void reset_esquece_o_limite_de_uso() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working a l=40", 0);
+  t.handle("reset", 10);
+  t.scene(20, &s);
+  CHECK(s.count == 0);
+  CHECK(s.limit == kUnknown);
 }
 
 int main() {
@@ -140,7 +284,18 @@ int main() {
   tabela_cheia_descarta_a_mais_antiga();
   recusa_linhas_invalidas();
   aceita_linha_sem_id_e_com_fim_de_linha();
+  guarda_projeto_texto_e_medidas();
+  sessao_nova_ainda_nao_tem_medidas();
+  texto_fica_ate_ser_trocado_ou_apagado();
+  texto_longo_nao_corta_caractere_pelo_meio();
+  info_atualiza_sem_mudar_o_estado();
+  info_de_sessao_desconhecida_nao_cria_sessao();
+  conta_subagentes();
+  ignora_medida_invalida_e_chave_desconhecida();
+  lista_em_ordem_estavel_e_aponta_a_mais_urgente();
+  sessao_parada_ha_muito_tempo_dorme_na_lista();
   reset_esquece_todas_as_sessoes();
+  reset_esquece_o_limite_de_uso();
 
   if (failures) {
     std::printf("%d falha(s)\n", failures);

@@ -10,7 +10,6 @@
 namespace net {
 namespace {
 
-constexpr size_t kEventSize = 48;
 constexpr uint32_t kWifiRetryMs = 15000;
 constexpr uint32_t kRelayRetryMs = 5000;
 // O recadeiro manda um sinal de vida a cada 15 s.
@@ -88,7 +87,7 @@ void follow(const Config& config) {
                 "Accept: text/event-stream\r\n\r\n",
                 config.host.c_str(), config.token.c_str());
 
-  char line[96];
+  char line[kEventSize + 8];
   if (!read_line(client, line, sizeof(line)) || !strstr(line, " 200")) return;
   while (read_line(client, line, sizeof(line)) && line[0] != '\0') {
   }
@@ -174,6 +173,8 @@ void status(Print& out) {
   if (wifi) out.printf("ip: %s  sinal: %d dBm\n", WiFi.localIP().toString().c_str(), WiFi.RSSI());
   out.printf("relogio: %s\n", time(nullptr) >= kClockSet ? "certo" : "sem hora");
   out.printf("recadeiro: %s\n", stream_open ? "conectado" : "desconectado");
+  out.printf("memoria livre: %u (menor marca: %u)\n", static_cast<unsigned>(ESP.getFreeHeap()),
+             static_cast<unsigned>(ESP.getMinFreeHeap()));
   out.println("fim");
 }
 

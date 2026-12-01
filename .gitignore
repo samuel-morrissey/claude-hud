@@ -3,3 +3,5 @@ out/
 backup/
 __pycache__/
 .env
+# Criado pelo PlatformIO a cada compilação do painel.
+src/idf_component.yml

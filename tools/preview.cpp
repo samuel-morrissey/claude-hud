@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <vector>
 
-#include "../src/render.h"
+#include "../src/small/render.h"
 
 int main() {
   using namespace hud;

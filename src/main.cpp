@@ -1,7 +1,8 @@
-// claude-hud: mostra no visor o que o Claude Code está fazendo.
+// claude-hud: mostra na tela o que o Claude Code está fazendo.
 //
 // Recebe eventos do recadeiro, pelo Wi-Fi, e da serial USB. Um por linha:
-// "<origem> <estado> [id]".
+// "<origem> <estado> [id] [chave=valor ...] [| texto]". Com o recadeiro
+// conectado, vale só o que vem dele: a mesma sessão não é contada duas vezes.
 //
 // Comandos extras da serial:
 //   ping                responde "pong claude-hud"
@@ -10,56 +11,28 @@
 //   set <item> <valor>  grava ssid, pass, host ou token da rede
 //   apply               reconecta com o que foi gravado
 //   status              descreve o estado da rede
+//   click, hold         no painel, o mesmo que um toque curto ou longo no botão
 
 #include <Arduino.h>
 
-#include "lcd.h"
 #include "net.h"
-#include "render.h"
+#include "screen.h"
 #include "tracker.h"
 
 namespace {
 
-constexpr uint32_t kFrameMs = 40;
-constexpr uint32_t kDemoStepMs = 4000;
-
 hud::Tracker tracker;
-uint16_t fb[hud::W * hud::H];
 
-char line[200];
+char line[256];
 size_t line_len = 0;
-
-bool demo = false;
-uint32_t demo_start = 0;
-uint32_t last_frame = 0;
-
-hud::View demo_view(uint32_t now) {
-  static const hud::State states[] = {hud::State::Sleep,   hud::State::Idle,    hud::State::Thinking,
-                                      hud::State::Working, hud::State::Waiting, hud::State::Done};
-  static const hud::Source sources[] = {hud::Source::Pc, hud::Source::Cloud, hud::Source::Phone};
-  const uint32_t elapsed = now - demo_start;
-  const uint32_t step = elapsed / kDemoStepMs;
-  return hud::View{states[step % 6], sources[(step / 6) % 3], static_cast<uint8_t>(1 + (step / 6) % 3), now,
-                   elapsed % kDemoStepMs, false};
-}
-
-void shot() {
-  Serial.printf("SHOT %d %d\n", hud::W, hud::H);
-  for (int y = 0; y < hud::H; y++) {
-    for (int x = 0; x < hud::W; x++) Serial.printf("%04x", fb[y * hud::W + x]);
-    Serial.println();
-  }
-  Serial.println("END");
-}
 
 void handle_line(const char* text, uint32_t now) {
   if (strcmp(text, "ping") == 0) {
     Serial.println("pong claude-hud");
   } else if (strcmp(text, "demo") == 0) {
-    demo = !demo;
-    demo_start = now;
+    screen::set_demo(!screen::demo(), now);
   } else if (strcmp(text, "shot") == 0) {
-    shot();
+    screen::shot(Serial);
   } else if (strncmp(text, "set ", 4) == 0) {
     const char* key = text + 4;
     const char* space = strchr(key, ' ');
@@ -71,8 +44,9 @@ void handle_line(const char* text, uint32_t now) {
     Serial.println("ok");
   } else if (strcmp(text, "status") == 0) {
     net::status(Serial);
-  } else if (tracker.handle(text, now)) {
-    demo = false;
+  } else if (screen::command(text, now)) {
+  } else if (!net::online() && tracker.handle(text, now)) {
+    screen::set_demo(false, now);
   }
   // Linha desconhecida é ignorada em silêncio: se o terminal do PC estiver com
   // eco ligado, qualquer resposta voltaria para cá como um comando novo.
@@ -96,7 +70,7 @@ void read_serial(uint32_t now) {
 void setup() {
   Serial.begin(115200);
   Serial.setTxTimeoutMs(50);
-  lcd::begin();
+  screen::begin();
   net::begin();
 }
 
@@ -104,16 +78,10 @@ void loop() {
   const uint32_t now = millis();
   read_serial(now);
 
-  char event[48];
+  char event[net::kEventSize];
   while (net::poll(event, sizeof(event))) {
-    if (tracker.handle(event, now)) demo = false;
+    if (tracker.handle(event, now)) screen::set_demo(false, now);
   }
 
-  if (now - last_frame >= kFrameMs) {
-    last_frame = now;
-    hud::View view = demo ? demo_view(now) : tracker.view(now);
-    view.offline = net::configured() && !net::online();
-    hud::render(view, fb);
-    lcd::push(fb);
-  }
+  screen::update(tracker, now, net::configured() && !net::online());
 }

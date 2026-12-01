@@ -1,0 +1,23 @@
+#!/usr/bin/env bash
+# Manda ao claude-hud as medidas da sessão: contexto, custo e limite de uso.
+#
+# Só a linha de status do Claude Code recebe esses números. Este script fica
+# no lugar dela em ~/.claude/settings.json, repassa as medidas e, se houver,
+# chama a linha de status de antes, dada como argumento:
+#
+#   "statusLine": {
+#     "type": "command",
+#     "command": "/caminho/para/claude-hud/host/claude-hud-statusline bash ~/.claude/statusline.sh"
+#   }
+#
+# Sem argumentos, a linha de status fica vazia.
+
+input=$(cat)
+
+# Em sessão própria: o Claude Code cancela a linha de status quando chega uma
+# atualização nova, e o envio não pode morrer junto.
+hook=$(dirname "$(readlink -f "$0")")/claude-hud-hook
+setsid -f "$hook" stats <<<"$input" >/dev/null 2>&1
+
+[ $# -gt 0 ] || exit 0
+exec "$@" <<<"$input"
