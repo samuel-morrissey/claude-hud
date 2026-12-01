@@ -23,6 +23,12 @@ constexpr uint16_t kYellow = rgb(255, 208, 64);
 constexpr uint16_t kGreen = rgb(110, 200, 120);
 constexpr uint16_t kBlue = rgb(110, 170, 240);
 constexpr uint16_t kRed = rgb(230, 80, 70);
+constexpr uint16_t kAmber = rgb(255, 170, 40);
+constexpr uint16_t kLid = rgb(70, 74, 82);
+constexpr uint16_t kPaper = rgb(232, 228, 216);
+constexpr uint16_t kInk = rgb(90, 84, 70);
+constexpr uint16_t kBrown = rgb(150, 100, 60);
+constexpr uint16_t kDeepBlue = rgb(36, 80, 150);
 
 using font::Font;
 using font::kBig;
@@ -249,9 +255,6 @@ void meter(int x, int y, int w, int h, int percent) {
 
 // ---- Boneco ----
 
-// Lado de um "pixel" do boneco, em pixels da tela.
-constexpr int S = 6;
-
 enum class Eyes { Open, Closed, Happy };
 
 struct Pose {
@@ -260,122 +263,393 @@ struct Pose {
   Eyes eyes = Eyes::Open;
   int eyeDx = 0;
   int eyeDy = 0;
-  bool armLeftUp = false;
-  bool armRightUp = false;
+  int armLeft = 3;   // linha da grade em que o braço fica: 1 é erguido
+  int armRight = 3;
   int legPhase = 0;  // 0 parado, 1 e 2 alternam os pares de pernas
   uint16_t body = kOrange;
 };
 
-// Boneco em uma grade de 14x9, com o canto superior esquerdo em (x0, y0).
-void mascot(int x0, int y0, const Pose& p) {
+// Boneco em uma grade de 14x9 quadrados de lado s, com o canto superior
+// esquerdo em (x0, y0).
+void mascot(int x0, int y0, int s, const Pose& p) {
   x0 += p.dx;
   y0 += p.dy;
 
-  rect(x0 + 2 * S, y0, 10 * S, 7 * S, p.body);
-  rect(x0, y0 + (p.armLeftUp ? 1 : 3) * S, 2 * S, 2 * S, p.body);
-  rect(x0 + 12 * S, y0 + (p.armRightUp ? 1 : 3) * S, 2 * S, 2 * S, p.body);
+  rect(x0 + 2 * s, y0, 10 * s, 7 * s, p.body);
+  rect(x0, y0 + p.armLeft * s, 2 * s, 2 * s, p.body);
+  rect(x0 + 12 * s, y0 + p.armRight * s, 2 * s, 2 * s, p.body);
 
   const int legCols[4] = {2, 4, 9, 11};
   for (int i = 0; i < 4; i++) {
     const bool lifted = p.legPhase != 0 && ((i % 2 == 0) == (p.legPhase == 1));
-    rect(x0 + legCols[i] * S, y0 + 7 * S, S, lifted ? S : 2 * S, p.body);
+    rect(x0 + legCols[i] * s, y0 + 7 * s, s, lifted ? s : 2 * s, p.body);
   }
 
   const int eyeCols[2] = {4, 9};
   for (int col : eyeCols) {
-    const int ex = x0 + col * S + p.eyeDx;
-    const int ey = y0 + 2 * S + p.eyeDy;
+    const int ex = x0 + col * s + p.eyeDx;
+    const int ey = y0 + 2 * s + p.eyeDy;
     switch (p.eyes) {
       case Eyes::Open:
-        rect(ex, ey, S, 2 * S, kBlack);
+        rect(ex, ey, s, 2 * s, kBlack);
         break;
       case Eyes::Closed:
-        rect(ex - 2, ey + S + 2, S + 4, 4, kBlack);
+        rect(ex - s / 3, ey + s + s / 3, s + 2 * (s / 3), s / 2 + 1, kBlack);
         break;
-      case Eyes::Happy:
+      case Eyes::Happy: {
         // Um "^": cinco degraus que sobem e descem.
+        const int step = s < 4 ? 1 : 2;
         for (int i = 0; i < 5; i++) {
           const int rise = i <= 2 ? i : 4 - i;
-          rect(ex - 2 + i * 2, ey + 8 - rise * 2, 2, 4, kBlack);
+          rect(ex - step + i * step, ey + (4 - rise) * step, step, 2 * step, kBlack);
         }
         break;
+      }
     }
   }
+}
+
+// ---- Palco ----
+//
+// O boneco e os objetos da cena, em uma área de kStageW x kStageH. As
+// coordenadas das cenas partem do canto do palco.
+
+constexpr int kStageW = 120;
+constexpr int kStageH = 98;
+// Lado de um quadrado do boneco, e onde ele pisa.
+constexpr int S = 5;
+constexpr int kFloor = 96;
+constexpr int kFeet = kFloor - 9 * S;
+
+int sx = 0;
+int sy = 0;
+
+void box(int x, int y, int w, int h, uint16_t c) { rect(sx + x, sy + y, w, h, c); }
+void ring(int x, int y, int w, int h, int t, uint16_t c) { frame(sx + x, sy + y, w, h, t, c); }
+void dot(int cx, int cy, int r, uint16_t c) { disc(sx + cx, sy + cy, r, c); }
+void actor(int x, const Pose& p, int s = S) { mascot(sx + x, sy + kFloor - 9 * s, s, p); }
+
+// Folha de papel com linhas escritas.
+void sheet(int x, int y, int w, int h, uint16_t paper) {
+  box(x, y, w, h, paper);
+  for (int i = 0; y + 5 + i * 6 < y + h - 3; i++) box(x + 3, y + 5 + i * 6, (w - 6) * (5 + (i * 7) % 4) / 8, 2, kInk);
 }
 
 void letterZ(int x, int y, int n, uint16_t c) {
-  rect(x, y, n, 2, c);
-  rect(x, y + n - 2, n, 2, c);
-  for (int i = 0; i < n; i++) rect(x + n - 2 - i, y + i, 2, 1, c);
+  box(x, y, n, 2, c);
+  box(x, y + n - 2, n, 2, c);
+  for (int i = 0; i < n; i++) box(x + n - 2 - i, y + i, 2, 1, c);
 }
 
-void confetti(uint32_t since) {
-  const uint16_t palette[4] = {kYellow, kGreen, kBlue, kWhite};
-  for (uint32_t i = 0; i < 36; i++) {
-    const uint32_t h = hash(i + 1);
-    const int x = static_cast<int>(h % W);
-    const uint32_t speed = 9 + (h >> 8) % 9;  // ms por pixel
-    const int y = static_cast<int>((since / speed + (h >> 16)) % (H + 20)) - 10;
-    rect(x, y, 4, 4, palette[i % 4]);
-  }
-}
-
-// Boneco e enfeites do estado, com o canto do boneco em (x0, y0).
-void actor(int x0, int y0, State state, uint32_t now, uint32_t since) {
+// Escrevendo código: atrás de um notebook, com os braços nas teclas e
+// pedaços de código subindo da tela.
+void scene_code(uint32_t now) {
   Pose p;
-  switch (state) {
-    case State::Sleep: {
-      p.body = kOrangeDim;
-      p.eyes = Eyes::Closed;
-      p.dy = static_cast<int>((now / 1500) % 2) * 2;
-      const int step = static_cast<int>((now / 600) % 4);
-      if (step >= 1) letterZ(x0 + 62, y0 - 8, 6, kGray);
-      if (step >= 2) letterZ(x0 + 72, y0 - 18, 8, kGray);
-      if (step >= 3) letterZ(x0 + 84, y0 - 30, 10, kWhite);
-      break;
+  p.eyeDy = 3;
+  const int tap = static_cast<int>((now / 140) % 4);
+  p.armLeft = tap == 0 ? 4 : 3;
+  p.armRight = tap == 2 ? 4 : 3;
+  actor(25, p);
+
+  static const char kBits[] = "{}<>/;=()";
+  for (uint32_t i = 0; i < 4; i++) {
+    const uint32_t t = now + i * 450;
+    const uint32_t cycle = t / 1800;
+    const int rise = static_cast<int>(t % 1800) * 44 / 1800;
+    const uint32_t h = hash(cycle * 4 + i);
+    const uint16_t c = rise < 16 ? kGreen : rise < 32 ? kGray : kDark;
+    glyph(sx + 30 + static_cast<int>(h % 56), sy + 34 - rise, static_cast<uint16_t>(kBits[(h >> 8) % 9]), kSmall, c);
+  }
+
+  // A tampa, vista por trás, e a base sobre o chão.
+  box(36, 68, 48, 28, kLid);
+  box(36, 68, 48, 2, kGray);
+  box(57, 79, 6, 6, kOrange);
+  box(30, 94, 60, 3, kGray);
+}
+
+// Esperando um comando terminar: confere uma folha enquanto o terminal roda.
+void scene_run(uint32_t now) {
+  const int t = static_cast<int>(now % 2600);
+  Pose p;
+  p.armRight = 2;
+  p.eyeDx = 3;
+  p.eyeDy = t * 5 / 2600 - 2;
+  actor(6, p);
+
+  // Terminal: o comando e os pontinhos de quem espera.
+  box(72, 6, 44, 26, kDark);
+  ring(72, 6, 44, 26, 1, kGray);
+  glyph(sx + 76, sy + 11, '$', kSmall, kGreen);
+  const int dots = static_cast<int>((now / 300) % 4);
+  for (int i = 0; i < dots; i++) box(87 + i * 7, 21, 3, 3, kWhite);
+  if ((now / 300) % 2 == 0) box(87 + dots * 7, 16, 5, 9, kGreen);
+
+  // Folhas na mão; de tempos em tempos a de cima sobe para a de baixo aparecer.
+  sheet(80, 46, 30, 40, kGray);
+  sheet(76, t < 300 ? 44 : 50, 30, 40, kPaper);
+}
+
+// Lendo e buscando: uma lupa passeia pelas linhas de um documento.
+void scene_read(uint32_t now) {
+  const int line = static_cast<int>((now / 900) % 5);
+  const int sweep = static_cast<int>(now % 900) * 14 / 900;
+  Pose p;
+  p.armRight = 2;
+  p.eyeDx = 3;
+  p.eyeDy = line - 2;
+  actor(6, p);
+
+  sheet(82, 34, 34, 56, kPaper);
+  const int cx = 90 + sweep;
+  const int cy = 42 + line * 9;
+  for (int i = 0; i < 12; i++) box(cx - 8 - i, cy + 6 + i, 3, 2, kBrown);
+  dot(cx, cy, 9, kBlue);
+  dot(cx, cy, 6, kWhite);
+  box(cx - 4, cy - 1, 8, 3, kInk);
+}
+
+// Na internet: um globo girando.
+void scene_web(uint32_t now) {
+  Pose p;
+  p.eyeDx = 3;
+  p.armRight = (now / 500) % 2 ? 2 : 3;
+  actor(6, p);
+
+  constexpr int cx = 97, cy = 58, r = 19;
+  dot(cx, cy, r, kDeepBlue);
+  for (int i = 0; i < 3; i++) {
+    const int off = static_cast<int>((now / 70 + i * 13) % (2 * r)) - r;
+    int half = 0;
+    while ((half + 1) * (half + 1) + off * off <= r * r) half++;
+    box(cx + off, cy - half, 1, 2 * half + 1, kBlue);
+  }
+  box(cx - r, cy, 2 * r + 1, 1, kBlue);
+  box(cx - 16, cy - 10, 33, 1, kBlue);
+  box(cx - 16, cy + 10, 33, 1, kBlue);
+}
+
+// Com subagentes: dois bonequinhos correm enquanto o grande aponta.
+void scene_agent(uint32_t now, int agents) {
+  Pose p;
+  p.armRight = 1;
+  p.eyeDx = 3;
+  actor(6, p);
+
+  for (int i = 0; i < 2; i++) {
+    Pose mini;
+    mini.body = i ? kBlue : kGreen;
+    const int step = static_cast<int>((now / 120 + i) % 2);
+    mini.legPhase = step + 1;
+    mini.dy = -step;
+    mini.dx = static_cast<int>((now / 90 + i * 9) % 8) - 4;
+    if (i) box(80, 60, 38, 1, kDark);
+    mascot(sx + 86 - i * 2, sy + (i ? 60 : kFloor) - 18, 2, mini);
+  }
+  if (agents > 2) {
+    char text[16];
+    snprintf(text, sizeof(text), "\xC3\x97%d", agents);
+    label(sx + 92, sy + 18, text, 4, kSmall, kBlue);
+  }
+}
+
+// Outras ferramentas: engrenagens girando.
+void gear(int cx, int cy, int r, bool turned, uint16_t c) {
+  const int t = r / 3 + 1;
+  if (turned) {
+    const int d = r * 3 / 4;
+    for (int i = -1; i <= 1; i += 2)
+      for (int j = -1; j <= 1; j += 2) box(cx + i * d - t, cy + j * d - t, 2 * t, 2 * t, c);
+  } else {
+    box(cx - t, cy - r - t, 2 * t, 2 * (r + t), c);
+    box(cx - r - t, cy - t, 2 * (r + t), 2 * t, c);
+  }
+  dot(cx, cy, r, c);
+  dot(cx, cy, r / 3, kBlack);
+}
+
+void scene_other(uint32_t now) {
+  const bool turned = (now / 220) % 2;
+  Pose p;
+  p.armRight = turned ? 2 : 3;
+  p.eyeDx = 3;
+  actor(6, p);
+  gear(96, 52, 13, turned, kGray);
+  gear(108, 80, 7, !turned, kWhite);
+}
+
+// Na nuvem: mexendo em um rack de servidores, com as luzes piscando.
+void scene_rack(uint32_t now) {
+  const bool reach = (now / 400) % 2;
+  Pose p;
+  p.eyeDx = 3;
+  p.armRight = reach ? 2 : 3;
+  actor(4, p);
+
+  // A nuvem, por cima do rack.
+  dot(90, 14, 5, kBlue);
+  dot(98, 10, 7, kBlue);
+  dot(107, 14, 5, kBlue);
+  box(90, 14, 18, 6, kBlue);
+
+  box(82, 26, 36, 70, kLid);
+  box(84, 28, 32, 66, kBlack);
+  for (int unit = 0; unit < 6; unit++) {
+    const int y = 30 + unit * 11;
+    box(86, y, 28, 9, kDark);
+    for (int led = 0; led < 2; led++) {
+      const uint32_t h = hash(static_cast<uint32_t>(unit * 2 + led) * 977 + now / (led ? 230 : 410));
+      const uint16_t c = h % 5 == 0 ? kDark : led ? kYellow : kGreen;
+      box(88 + led * 5, y + 3, 3, 3, c);
     }
-    case State::Idle: {
-      p.dy = static_cast<int>((now / 1200) % 2) * 2;
-      if (now % 4000 < 160) p.eyes = Eyes::Closed;
-      break;
-    }
-    case State::Thinking: {
-      const int look = static_cast<int>((now / 700) % 4);
-      p.eyeDx = look == 1 ? 4 : look == 3 ? -4 : 0;
-      p.eyeDy = -4;
-      const int lit = static_cast<int>((now / 350) % 4);
-      for (int i = 0; i < 3; i++) disc(x0 + 28 + i * 14, y0 - 14, 4, i < lit ? kWhite : kDark);
-      break;
-    }
-    case State::Working: {
-      const int step = static_cast<int>((now / 110) % 2);
-      p.legPhase = step + 1;
-      p.dy = step * 2;
-      for (int i = 0; i < 3; i++) {
-        const int offset = static_cast<int>((now / 20 + i * 9) % 22);
-        rect(x0 - 2 - offset, y0 + 8 + i * 16, 8, 2, kGray);
-      }
-      break;
-    }
-    case State::Waiting: {
-      const int t = static_cast<int>(now % 800);
-      p.dy = -(14 * 4 * t * (800 - t)) / (800 * 800);
-      p.armRightUp = (now / 200) % 2 == 0;
-      if ((now / 400) % 2 == 0) {
-        rect(x0 + 90, y0 - 24, 6, 16, kYellow);
-        rect(x0 + 90, y0 - 4, 6, 6, kYellow);
-      }
-      break;
-    }
-    case State::Done: {
-      p.eyes = Eyes::Happy;
-      const bool party = since < 4000;
-      p.armLeftUp = p.armRightUp = party;
-      if (party) p.dy = -static_cast<int>((now / 150) % 2) * 4;
-      break;
+    for (int vent = 0; vent < 3; vent++) box(101 + vent * 4, y + 2, 2, 5, kBlack);
+  }
+  // O cabo, da mão até o rack.
+  const int hand = kFeet + p.armRight * S + 4;
+  box(74, hand, 6, 2, kBlue);
+  box(78, hand, 2, 70 - hand, kBlue);
+  box(78, 68, 6, 2, kBlue);
+}
+
+// No celular: uma conversa aparece na tela.
+void scene_phone(uint32_t now) {
+  Pose p;
+  p.eyeDx = 3;
+  p.armRight = (now / 300) % 2 ? 2 : 3;
+  actor(6, p);
+
+  box(84, 34, 30, 54, kWhite);
+  box(86, 38, 26, 44, kBlack);
+  box(95, 84, 8, 2, kGray);
+  const int shown = static_cast<int>((now / 600) % 5);
+  for (int i = 0; i < shown && i < 4; i++) {
+    const bool mine = i % 2;
+    box(mine ? 96 : 88, 41 + i * 10, 14, 7, mine ? kGreen : kGray);
+  }
+}
+
+// Pensando: um balão de pensamento com os três pontinhos.
+void scene_thinking(uint32_t now) {
+  Pose p;
+  const int look = static_cast<int>((now / 700) % 4);
+  p.eyeDx = look == 1 ? 3 : look == 3 ? -3 : 0;
+  p.eyeDy = -3;
+  actor(18, p);
+
+  dot(84, 42, 2, kWhite);
+  dot(91, 34, 3, kWhite);
+  box(68, 6, 48, 22, kWhite);
+  box(66, 8, 52, 18, kWhite);
+  const int lit = static_cast<int>((now / 350) % 4);
+  for (int i = 0; i < 3; i++) dot(80 + i * 12, i == lit ? 15 : 17, 3, i == lit ? kBlack : kGray);
+}
+
+// Esperando você: pula, acena e mostra uma exclamação.
+void scene_waiting(uint32_t now) {
+  Pose p;
+  const int t = static_cast<int>(now % 800);
+  p.dy = -(18 * 4 * t * (800 - t)) / (800 * 800);
+  p.armRight = (now / 200) % 2 ? 3 : 1;
+  actor(18, p);
+  if ((now / 400) % 2 == 0) {
+    box(102, 6, 8, 24, kYellow);
+    box(102, 34, 8, 8, kYellow);
+  }
+}
+
+// Terminou: festa por alguns segundos, depois um sinal de feito.
+void scene_done(uint32_t now, uint32_t since) {
+  Pose p;
+  p.eyes = Eyes::Happy;
+  const bool party = since < 4000;
+  if (party) {
+    p.armLeft = p.armRight = 1;
+    p.dy = -static_cast<int>((now / 150) % 2) * 4;
+  }
+  actor(18, p);
+
+  // Um "feito": a perna curta desce, a comprida sobe.
+  for (int i = 0; i < 6; i++) box(92 + i, 20 + i, 3, 4, kGreen);
+  for (int i = 0; i < 12; i++) box(98 + i, 24 - i, 3, 4, kGreen);
+
+  if (party) {
+    const uint16_t palette[4] = {kYellow, kGreen, kBlue, kWhite};
+    for (uint32_t i = 0; i < 16; i++) {
+      const uint32_t h = hash(i + 1);
+      const uint32_t speed = 12 + (h >> 8) % 10;  // ms por pixel
+      const int y = static_cast<int>((since / speed + (h >> 16)) % (kStageH - 4));
+      box(static_cast<int>(h % (kStageW - 4)), y, 4, 4, palette[i % 4]);
     }
   }
-  mascot(x0, y0, p);
+}
+
+// Parado: uma caneca de café fumegando ao lado.
+void scene_idle(uint32_t now) {
+  Pose p;
+  p.dy = static_cast<int>((now / 1200) % 2) * 2;
+  if (now % 4000 < 160) p.eyes = Eyes::Closed;
+  actor(14, p);
+
+  box(96, 80, 14, 16, kWhite);
+  ring(108, 83, 8, 9, 2, kWhite);
+  box(98, 82, 10, 2, kBrown);
+  for (int i = 0; i < 2; i++) {
+    for (int k = 0; k < 5; k++) {
+      const int wave = static_cast<int>((now / 220 + k + i * 2) % 4);
+      box(99 + i * 6 + (wave == 1 ? 1 : wave == 3 ? -1 : 0), 74 - k * 4, 2, 3, k < 3 ? kGray : kDark);
+    }
+  }
+}
+
+void scene_sleep(uint32_t now) {
+  Pose p;
+  p.body = kOrangeDim;
+  p.eyes = Eyes::Closed;
+  p.dy = static_cast<int>((now / 1500) % 2) * 2;
+  actor(18, p);
+  const int step = static_cast<int>((now / 600) % 4);
+  if (step >= 1) letterZ(84, 40, 6, kGray);
+  if (step >= 2) letterZ(94, 28, 8, kGray);
+  if (step >= 3) letterZ(106, 14, 10, kWhite);
+}
+
+// Desenha a cena de uma sessão com o canto do palco em (x, y).
+void stage(int x, int y, State state, Source source, Kind kind, int agents, uint32_t now, uint32_t since) {
+  sx = x;
+  sy = y;
+  box(4, kFloor, kStageW - 8, 1, kDark);
+  switch (state) {
+    case State::Sleep:
+      scene_sleep(now);
+      break;
+    case State::Idle:
+      scene_idle(now);
+      break;
+    case State::Thinking:
+      scene_thinking(now);
+      break;
+    case State::Waiting:
+      scene_waiting(now);
+      break;
+    case State::Done:
+      scene_done(now, since);
+      break;
+    case State::Working:
+      // De onde a sessão roda diz mais do que a ferramenta da vez.
+      if (source == Source::Cloud) scene_rack(now);
+      else if (source == Source::Phone) scene_phone(now);
+      else if (kind == Kind::Code) scene_code(now);
+      else if (kind == Kind::Run) scene_run(now);
+      else if (kind == Kind::Read) scene_read(now);
+      else if (kind == Kind::Web) scene_web(now);
+      else if (kind == Kind::Agent) scene_agent(now, agents);
+      else scene_other(now);
+      break;
+  }
+}
+
+void stage(int x, int y, const Row& row, uint32_t now) {
+  stage(x, y, row.state, row.source, row.kind, row.agents, now, row.since);
 }
 
 // ---- Ícones ----
@@ -406,43 +680,121 @@ void icon_offline(int x, int y) {
   for (int i = 0; i < 14; i++) rect(x + 1 + i, y + i, 3, 1, kRed);
 }
 
-// ---- Páginas ----
-
-// Linha de uma sessão: bolinha, projeto, o que ela faz e há quanto tempo.
-// right é onde a linha termina.
-void session_line(int y, const Row& row, uint32_t now, int right) {
-  const bool waiting = row.state == State::Waiting;
-  if (!waiting || (now / 400) % 2 == 0) disc(12, y + 7, 4, tint(row.state));
-  label(22, y, row.project[0] ? row.project : row.id, 12, kSmall, kWhite);
-
-  char time[12];
-  age(row.since, time, sizeof(time));
-  label_right(right, y, time, kSmall, kGray);
-
-  const int cols = (right - 5 * kSmall.width - 6 - 114) / kSmall.width;
-  label(114, y, row.text[0] ? row.text : title(row.state), cols, kSmall, waiting ? kYellow : kGray);
+void limit_meter(int x, int y, int w, int limit) {
+  char text[8];
+  snprintf(text, sizeof(text), "%d%%", limit);
+  label(x, y, "limite de 5h", 12, kSmall, kGray);
+  label_right(x + w, y, text, kSmall, kWhite);
+  meter(x, y + 19, w, 6, limit);
 }
 
-void page_focus(const Scene& s, int focus) {
+// ---- Painel geral ----
+//
+// O boneco da sessão em destaque à esquerda e todas as sessões à direita, com
+// as que esperam por você no topo e em amarelo.
+
+constexpr int kListX = 124;
+
+// Uma sessão na lista. Com tall, ganha uma segunda linha para o texto.
+void session_row(int y, int h, bool tall, const Row& row, bool focused, uint32_t now) {
+  const bool waiting = row.state == State::Waiting;
+  uint16_t name = kWhite, detail = kGray;
+  if (waiting) {
+    rect(kListX, y, W - kListX, h - 2, (now / 400) % 2 ? kAmber : kYellow);
+    name = kBlack;
+    detail = kInk;
+    rect(kListX + 7, y + 3, 3, 8, kBlack);
+    rect(kListX + 7, y + 13, 3, 3, kBlack);
+  } else {
+    disc(kListX + 8, y + 9, 4, tint(row.state));
+  }
+  if (focused) rect(kListX - 3, y, 3, h - 2, kOrange);
+
+  const int x = kListX + 18;
+  const int right = W - 5;
+  // Na linha baixa o nome sobe, para a barra de contexto caber embaixo dele.
+  const int top = y + (tall ? 3 : 1);
+  char time[12];
+  age(row.since, time, sizeof(time));
+  label_right(right, top, time, kSmall, detail);
+  const int cols = (right - x) / kSmall.width - 6;
+  const int used = label(x, top, row.project[0] ? row.project : row.id, cols, kSmall, name);
+  if (row.agents > 0) {
+    char text[16];
+    snprintf(text, sizeof(text), "+%d", row.agents);
+    if (used / kSmall.width + 4 <= cols) label(x + used + 5, top, text, 3, kSmall, waiting ? kInk : kBlue);
+  }
+
+  if (tall) label(x, y + 20, row.text[0] ? row.text : title(row.state), (right - x) / kSmall.width, kSmall, detail);
+
+  if (row.context != kUnknown) {
+    const int w = right - x;
+    if (!waiting) rect(x, y + h - 4, w, 2, kDark);
+    rect(x, y + h - 4, w * row.context / 100, 2, waiting ? kBlack : meter_tint(row.context));
+  }
+}
+
+void page_dash(const Scene& s, int focus) {
+  rect(kListX - 4, 4, 1, H - 8, kDark);
+
+  if (s.count == 0) {
+    stage(0, 0, State::Sleep, Source::Pc, Kind::Other, 0, s.now, 0);
+    label(4, 102, title(State::Sleep), 16, kSmall, tint(State::Sleep));
+    label_center((kListX + W) / 2, 50, "Nenhuma sess\xC3\xA3o", kSmall, kGray);
+    label_center((kListX + W) / 2, 68, "aberta", kSmall, kGray);
+    if (s.limit != kUnknown) limit_meter(kListX + 8, 134, W - kListX - 14, s.limit);
+    return;
+  }
+
+  // À esquerda, a sessão em destaque.
+  const Row& row = s.rows[focus];
+  stage(0, 0, row, s.now);
+  label(4, 102, title(row.state), 16, kSmall, tint(row.state));
+  paragraph(4, 119, row.text, 16, 2, kSmall, kGray);
+  char text[24];
+  int x = 4;
+  if (row.context != kUnknown) {
+    snprintf(text, sizeof(text), "%d%%", row.context);
+    x += label(x, 155, text, 4, kSmall, meter_tint(row.context)) + 7;
+  }
+  if (row.cents > 0) {
+    snprintf(text, sizeof(text), "$%u.%02u", static_cast<unsigned>(row.cents / 100), static_cast<unsigned>(row.cents % 100));
+    label(x, 155, text, 9, kSmall, kGray);
+  }
+
+  // À direita, todas: primeiro as que esperam por você, depois as outras, na
+  // ordem de sempre.
+  const bool tall = s.count <= 4;
+  const int h = tall ? 42 : 21;
+  int line = 0;
+  for (int pass = 0; pass < 2; pass++) {
+    for (int i = 0; i < s.count; i++) {
+      if ((s.rows[i].state == State::Waiting) != (pass == 0)) continue;
+      session_row(2 + line * h, h, tall, s.rows[i], i == focus, s.now);
+      line++;
+    }
+  }
+  if (s.limit != kUnknown && 2 + line * h <= 132) limit_meter(kListX + 18, 138, W - 5 - kListX - 18, s.limit);
+}
+
+// ---- Detalhe ----
+//
+// Uma sessão por inteiro: o texto completo e todas as medidas.
+
+void page_detail(const Scene& s, int focus) {
   constexpr int kTextX = 128;
   constexpr int kTextCols = (W - 8 - kTextX) / kSmall.width;
 
   if (s.count == 0) {
-    actor(22, 44, State::Sleep, s.now, 0);
+    stage(4, 0, State::Sleep, Source::Pc, Kind::Other, 0, s.now, 0);
     label(kTextX, 40, title(State::Sleep), 15, kBig, tint(State::Sleep));
     label(kTextX, 72, "Nenhuma sess\xC3\xA3o aberta", kTextCols, kSmall, kGray);
-    if (s.limit != kUnknown) {
-      char text[8];
-      snprintf(text, sizeof(text), "%d%%", s.limit);
-      label(8, 150, "limite de 5h", 12, kSmall, kGray);
-      meter(100, 154, 170, 8, s.limit);
-      label_right(W - 8, 150, text, kSmall, kWhite);
-    }
+    if (s.limit != kUnknown) limit_meter(8, 136, W - 16, s.limit);
     return;
   }
 
   const Row& row = s.rows[focus];
-  actor(22, 30, row.state, s.now, row.since);
+  stage(4, 0, row, s.now);
 
   label(kTextX, 6, title(row.state), 15, kBig, tint(row.state));
 
@@ -454,8 +806,7 @@ void page_focus(const Scene& s, int focus) {
 
   paragraph(kTextX, 58, row.text, kTextCols, 2, kSmall, row.state == State::Waiting ? kYellow : kGray);
 
-  // Medidas da sessão em destaque.
-  constexpr int kMeterY = 99;
+  constexpr int kMeterY = 104;
   int x = 8;
   char text[24];
   if (row.context != kUnknown) {
@@ -474,51 +825,10 @@ void page_focus(const Scene& s, int focus) {
     label_right(W - 8, kMeterY, text, kSmall, kBlue);
   }
 
-  // As outras sessões.
-  constexpr int kListY = 122;
-  constexpr int kLineH = 17;
-  constexpr int kLines = 3;
-  const int others = s.count - 1;
-  if (others > 0) rect(8, 117, W - 16, 1, kDark);
-  int line = 0;
-  for (int i = 0; i < s.count && line < kLines; i++) {
-    if (i == focus) continue;
-    if (line == kLines - 1 && others > kLines) {
-      snprintf(text, sizeof(text), "+%d sess\xC3\xB5" "es", others - (kLines - 1));
-      label(22, kListY + line * kLineH, text, 20, kSmall, kGray);
-      break;
-    }
-    session_line(kListY + line * kLineH, s.rows[i], s.now, W - 8);
-    line++;
-  }
-
-  if (row.state == State::Done && row.since < 4000) confetti(row.since);
-}
-
-void page_list(const Scene& s, int focus) {
-  char text[24];
-  snprintf(text, sizeof(text), s.count == 1 ? "%d sess\xC3\xA3o" : "%d sess\xC3\xB5" "es", s.count);
-  label(8, 3, text, 12, kSmall, kWhite);
-  if (s.limit != kUnknown) {
-    snprintf(text, sizeof(text), "%d%%", s.limit);
-    label_right(W - 8, 3, text, kSmall, kWhite);
-    meter(W - 8 - 4 * kSmall.width - 60, 7, 56, 8, s.limit);
-    label_right(W - 8 - 4 * kSmall.width - 66, 3, "limite de 5h", kSmall, kGray);
-  }
-  rect(8, 20, W - 16, 1, kDark);
-
-  if (s.count == 0) {
-    label_center(W / 2, 84, "Nenhuma sess\xC3\xA3o aberta", kSmall, kGray);
-    return;
-  }
-
-  constexpr int kLineH = 18;
-  for (int i = 0; i < s.count; i++) {
-    const int y = 25 + i * kLineH;
-    if (i == focus) rect(2, y, 2, kSmall.height, kOrange);
-    session_line(y, s.rows[i], s.now, W - 44);
-    if (s.rows[i].context != kUnknown) meter(W - 38, y + 4, 30, 8, s.rows[i].context);
-  }
+  rect(8, 126, W - 16, 1, kDark);
+  if (s.limit != kUnknown) limit_meter(8, 132, W - 16, s.limit);
+  snprintf(text, sizeof(text), "%d de %d", focus + 1, s.count);
+  if (s.limit == kUnknown) label(8, 140, text, 10, kSmall, kGray);
 }
 
 }  // namespace
@@ -527,18 +837,11 @@ void render(const Scene& s, const Panel& p, uint16_t* out) {
   fb = out;
   rect(0, 0, W, H, kBlack);
 
-  const bool pinned = p.focus >= 0 && p.focus < s.count;
-  const int focus = pinned ? p.focus : s.urgent;
+  const int focus = p.focus >= 0 && p.focus < s.count ? p.focus : s.urgent;
+  if (p.page == Page::Detail) page_detail(s, focus);
+  else page_dash(s, focus);
 
-  if (p.page == Page::List) page_list(s, focus);
-  else page_focus(s, focus);
-
-  if (s.offline) icon_offline(W - 26, p.page == Page::List ? 150 : 2);
-  if (pinned && p.page == Page::Focus) {
-    char text[8];
-    snprintf(text, sizeof(text), "%d/%d", focus + 1, s.count);
-    label(4, 2, text, 5, kSmall, kGray);
-  }
+  if (s.offline) icon_offline(p.page == Page::Detail ? W - 26 : 4, p.page == Page::Detail ? 150 : 2);
 }
 
 Rgb led(const Scene& s) {

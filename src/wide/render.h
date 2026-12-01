@@ -13,8 +13,8 @@ constexpr int W = 320;
 constexpr int H = 172;
 
 enum class Page : uint8_t {
-  Focus,  // uma sessão em destaque e um resumo das outras
-  List,   // todas as sessões, uma por linha
+  Dash,    // o boneco da sessão em destaque e a lista de todas as sessões
+  Detail,  // uma sessão por inteiro
 };
 
 struct Panel {

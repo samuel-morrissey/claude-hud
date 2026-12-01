@@ -99,7 +99,7 @@ class HubTest(unittest.TestCase):
         self.hub.publish("1400 pc info abc a=-1")
         self.assertEqual(
             drain(self.hub.subscribe()),
-            ["reset", "pc working abc p=claude-hud c=42 u=123 l=63 a=1 | Editando render.cpp"],
+            ["reset", "pc working abc c=42 l=63 p=claude-hud u=123 a=1 | Editando render.cpp"],
         )
 
     def test_texto_fica_ate_ser_trocado_ou_apagado(self):
@@ -143,8 +143,12 @@ class HubTest(unittest.TestCase):
     def test_descarta_detalhe_invalido(self):
         listener = self.hub.subscribe()
         drain(listener)
-        self.hub.publish("1000 pc working abc c=250 u=x z=9 solto a=muitos p=proj")
+        self.hub.publish("1000 pc working abc c=250 u=x solto a=muitos zz=1 Z=1 p=proj")
         self.assertEqual(drain(listener), ["pc working abc p=proj"])
+
+    def test_repassa_chave_que_ainda_nao_conhece(self):
+        self.hub.publish("1000 pc working abc k=code z=9")
+        self.assertEqual(drain(self.hub.subscribe()), ["reset", "pc working abc k=code z=9"])
 
     def test_sessao_que_recomeca_zera_os_subagentes(self):
         self.hub.publish("1000 pc working abc a=3")

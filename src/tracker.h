@@ -16,6 +16,7 @@ class Tracker {
   //   estado: start | idle | thinking | working | waiting | done | end | info
   //   chaves: p=projeto  c=% de contexto  u=custo em centavos
   //           a=subagentes (ou a=+1, a=-1)  l=% do limite de 5 horas
+  //           k=tipo de trabalho: code | read | run | web | agent | other
   //   texto:  o que a sessão faz ou pergunta; sem a barra, o texto anterior
   //           fica; com a barra e nada depois, ele é apagado
   // "info" só atualiza os dados de uma sessão já conhecida, sem mudar o
@@ -31,6 +32,7 @@ class Tracker {
     char id[12] = "";
     Source source = Source::Pc;
     State state = State::Idle;
+    Kind kind = Kind::Other;
     uint32_t since = 0;    // quando entrou no estado atual
     uint32_t updated = 0;  // último evento recebido
     char project[20] = "";

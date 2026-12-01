@@ -137,6 +137,24 @@ static void guarda_projeto_texto_e_medidas() {
   CHECK(s.rows[0].cents == 123);
 }
 
+static void guarda_o_tipo_de_trabalho() {
+  Tracker t;
+  Scene s;
+  t.handle("pc working abc", 0);
+  t.scene(1, &s);
+  CHECK(s.rows[0].kind == Kind::Other);
+  t.handle("pc working abc k=code | Editando a.cpp", 2);
+  t.scene(3, &s);
+  CHECK(s.rows[0].kind == Kind::Code);
+  // Sem a chave, o tipo anterior fica.
+  t.handle("pc thinking abc", 4);
+  t.scene(5, &s);
+  CHECK(s.rows[0].kind == Kind::Code);
+  t.handle("pc working abc k=novidade", 6);
+  t.scene(7, &s);
+  CHECK(s.rows[0].kind == Kind::Other);
+}
+
 static void sessao_nova_ainda_nao_tem_medidas() {
   Tracker t;
   t.handle("pc working abc", 0);
@@ -285,6 +303,7 @@ int main() {
   recusa_linhas_invalidas();
   aceita_linha_sem_id_e_com_fim_de_linha();
   guarda_projeto_texto_e_medidas();
+  guarda_o_tipo_de_trabalho();
   sessao_nova_ainda_nao_tem_medidas();
   texto_fica_ate_ser_trocado_ou_apagado();
   texto_longo_nao_corta_caractere_pelo_meio();

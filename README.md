@@ -42,20 +42,39 @@ congelar, desligue a placa da energia por alguns segundos e ligue de novo.
 Tela ST7789 de 320x172, LED colorido e botão BOOT, tudo já na placa. Pinos,
 brilho e orientação ficam em `src/wide/config.h`.
 
-A página de destaque mostra uma sessão por inteiro e um resumo das outras:
+A tela de sempre é o painel geral. À esquerda fica o boneco da sessão em
+destaque, com o que ela faz e quanto já gastou de contexto e de dinheiro. À
+direita ficam todas as sessões abertas, até 8, cada uma com o projeto (a pasta
+de trabalho), há quanto tempo está no estado atual, os subagentes rodando e
+uma barra fina com o contexto em uso. As que esperam por você sobem para o
+topo e ficam em amarelo. Sobrando espaço, aparece o quanto do limite de uso de
+5 horas já foi.
 
-- o estado, o projeto (a pasta de trabalho) e há quanto tempo está assim
-- o que ela faz agora: o comando, o arquivo, a busca. Quando ela espera por
-  você, a pergunta ou o comando que pede permissão
-- a janela de contexto em uso, o custo e os subagentes rodando
+O boneco encena o que a sessão em destaque faz:
 
-A página de lista mostra até 8 sessões, uma por linha, e o quanto do limite de
-uso de 5 horas já foi.
+| A sessão                                  | O boneco                              |
+| ----------------------------------------- | ------------------------------------- |
+| edita ou escreve um arquivo               | digita em um notebook                 |
+| espera um comando terminar                | confere papéis ao lado de um terminal |
+| lê ou busca                               | passa uma lupa em um documento        |
+| pesquisa ou lê na internet                | olha um globo girando                 |
+| chama subagentes                          | comanda bonequinhos                   |
+| usa outra ferramenta                      | gira engrenagens                      |
+| trabalha na nuvem                         | mexe em um rack de servidores         |
+| trabalha no celular                       | conversa pelo celular                 |
+| pensa                                     | tem um balão de pensamento            |
+| espera por você                           | pula, acena e mostra uma exclamação   |
+| terminou                                  | comemora                              |
+| está parada                               | toma um café                          |
+| está parada há mais de 5 minutos          | dorme                                 |
+
+A página de detalhe mostra a sessão em destaque por inteiro: o texto completo
+do que ela faz ou pergunta e todas as medidas.
 
 | Botão BOOT  | Efeito                                                        |
 | ----------- | ------------------------------------------------------------- |
 | Toque       | Destaca a sessão seguinte; depois da última, volta à mais urgente |
-| Toque longo | Troca entre destaque e lista                                  |
+| Toque longo | Troca entre o painel geral e o detalhe                        |
 
 Sem toques por 30 segundos, o destaque volta sozinho para a sessão mais
 urgente.
@@ -108,6 +127,7 @@ Um evento é uma linha:
 | `u`   | custo acumulado, em centavos de dólar             |
 | `a`   | subagentes rodando; `a=+1` e `a=-1` somam e tiram |
 | `l`   | % do limite de uso de 5 horas                     |
+| `k`   | tipo de trabalho, que escolhe a cena do boneco: `code`, `read`, `run`, `web`, `agent` ou `other` |
 
 O visor pequeno só usa a origem, o estado e o id; o resto é para o painel.
 

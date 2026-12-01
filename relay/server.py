@@ -26,9 +26,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 STATES = {"start", "idle", "thinking", "working", "waiting", "done", "end", "info"}
 SOURCES = {"pc", "cloud", "phone"}
-# Detalhes que a placa conhece: projeto, % de contexto, custo em centavos e %
-# do limite de uso de 5 horas. Os subagentes ("a") são contados à parte.
-FIELDS = ("p", "c", "u", "l")
 
 # Mesmo prazo em que a placa dá uma sessão como morta.
 STALE_SECONDS = 30 * 60
@@ -39,7 +36,7 @@ TOMBSTONE_SECONDS = 60
 PING_SECONDS = 15
 MAX_BODY = 1024
 MAX_ID = 11
-MAX_PROJECT = 19
+MAX_VALUE = 19
 MAX_TEXT = 100
 MAX_AGENTS = 99
 
@@ -53,16 +50,24 @@ def parse_details(rest):
     fields, agents = {}, None
     for item in head.split():
         key, equals, value = item.partition("=")
-        if not equals:
+        if not equals or len(key) != 1 or not key.islower() or not value:
             continue
-        if key == "p":
-            fields[key] = value[:MAX_PROJECT]
-        elif key in ("c", "l") and value.isdigit() and int(value) <= 100:
-            fields[key] = value
-        elif key == "u" and value.isdigit() and len(value) <= 9:
-            fields[key] = value
-        elif key == "a" and (value in ("+1", "-1") or value.isdigit()):
-            agents = value
+        if key == "a":
+            # Subagentes: um total, ou um a mais ou a menos.
+            if value in ("+1", "-1") or value.isdigit():
+                agents = value
+        elif key in ("c", "l"):
+            # Percentuais: contexto e limite de uso de 5 horas.
+            if value.isdigit() and int(value) <= 100:
+                fields[key] = value
+        elif key == "u":
+            # Custo, em centavos.
+            if value.isdigit() and len(value) <= 9:
+                fields[key] = value
+        else:
+            # O resto passa como veio, projeto e tipo de trabalho entre eles:
+            # uma chave nova no hook não pede versão nova do recadeiro.
+            fields[key] = value[:MAX_VALUE]
     return fields, agents, tail.strip()[:MAX_TEXT] if bar else None
 
 
@@ -87,7 +92,7 @@ class Session:
             self.agents = min(int(change), MAX_AGENTS)
 
     def details(self):
-        items = [f"{key}={self.fields[key]}" for key in FIELDS if key in self.fields]
+        items = [f"{key}={value}" for key, value in sorted(self.fields.items())]
         if self.agents:
             items.append(f"a={self.agents}")
         if self.text:

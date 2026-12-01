@@ -91,7 +91,18 @@ struct Extras {
   int agents_delta = 0;
   bool has_limit = false;
   uint8_t limit;
+  bool has_kind = false;
+  Kind kind;
 };
+
+Kind kind_named(const char* name) {
+  if (strcmp(name, "code") == 0) return Kind::Code;
+  if (strcmp(name, "read") == 0) return Kind::Read;
+  if (strcmp(name, "run") == 0) return Kind::Run;
+  if (strcmp(name, "web") == 0) return Kind::Web;
+  if (strcmp(name, "agent") == 0) return Kind::Agent;
+  return Kind::Other;
+}
 
 void parse_extras(const char* p, Extras* e) {
   char item[40];
@@ -124,6 +135,10 @@ void parse_extras(const char* p, Extras* e) {
         break;
       case 'u':
         e->has_cents = number(value, &e->cents);
+        break;
+      case 'k':
+        e->kind = kind_named(value);
+        e->has_kind = true;
         break;
       case 'a':
         if (strcmp(value, "+1") == 0) {
@@ -238,6 +253,7 @@ bool Tracker::handle(const char* line, uint32_t now) {
   if (strcmp(state_name, "start") == 0) s->agents = 0;
   if (extras.has_project) strcpy(s->project, extras.project);
   if (extras.has_text) strcpy(s->text, extras.text);
+  if (extras.has_kind) s->kind = extras.kind;
   if (extras.has_context) s->context = extras.context;
   if (extras.has_cents) s->cents = extras.cents;
   if (extras.has_agents) s->agents = extras.agents;
@@ -279,6 +295,7 @@ void Tracker::scene(uint32_t now, Scene* out) {
     if (&s == best) out->urgent = out->count;
     Row& row = out->rows[out->count++];
     row.source = s.source;
+    row.kind = s.kind;
     row.since = now - s.since;
     row.state = s.state == State::Idle && row.since > kSleepMs ? State::Sleep : s.state;
     strcpy(row.id, s.id);

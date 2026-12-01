@@ -8,6 +8,8 @@ namespace hud {
 
 enum class State : uint8_t { Sleep, Idle, Thinking, Working, Waiting, Done };
 enum class Source : uint8_t { Pc, Cloud, Phone };
+// O tipo de trabalho em andamento: escolhe a cena do boneco no painel.
+enum class Kind : uint8_t { Other, Code, Read, Run, Web, Agent };
 
 // Resumo para o visor pequeno: só a sessão mais urgente.
 struct View {
@@ -27,6 +29,7 @@ constexpr uint8_t kUnknown = 255;
 struct Row {
   State state;
   Source source;
+  Kind kind;
   uint32_t since;    // ms desde que este estado começou
   char id[12];
   char project[20];  // nome da pasta de trabalho

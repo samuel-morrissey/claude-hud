@@ -22,7 +22,7 @@ uint16_t fb[W * H];
 hud::Scene scene;
 uint32_t last_frame = 0;
 
-hud::wide::Page page = hud::wide::Page::Focus;
+hud::wide::Page page = hud::wide::Page::Dash;
 // Sessão escolhida no botão; sem id, vale a mais urgente.
 char pinned_id[12] = "";
 hud::Source pinned_source = hud::Source::Pc;
@@ -48,7 +48,7 @@ void click(uint32_t now) {
 }
 
 // Toque longo: troca de página.
-void hold() { page = page == hud::wide::Page::Focus ? hud::wide::Page::List : hud::wide::Page::Focus; }
+void hold() { page = page == hud::wide::Page::Dash ? hud::wide::Page::Detail : hud::wide::Page::Dash; }
 
 bool button_down = false;
 bool button_held = false;
@@ -94,26 +94,30 @@ struct Cue {
 const Cue kDemo[] = {
     {0, "pc start a1 p=claude-hud l=41 |"},
     {1500, "pc thinking a1 c=12 u=8 | Aumenta o painel para a tela nova"},
-    {4500, "pc working a1 | Lendo src/wide/render.cpp"},
-    {6000, "cloud working b2 p=notas c=55 u=210 | Rodando os testes"},
-    {7500, "pc working a1 c=18 u=21 | Editando render.cpp"},
-    {9000, "pc info a1 a=+1"},
-    {9500, "pc info a1 a=+1"},
-    {10500, "phone thinking c3 p=cardapio c=71 u=96 | Qual \xC3\xA9 o prato do dia?"},
-    {12000, "pc working a1 | Rodando make flash"},
-    {14000, "pc waiting a1"},
-    {19000, "pc working a1 c=31 u=47 l=44 | Rodando make flash"},
-    {20500, "pc info a1 a=-1"},
-    {21000, "cloud waiting b2 c=86 | Posso apagar a pasta out/ e tudo o que est\xC3\xA1 dentro dela?"},
-    {24000, "pc info a1 a=-1"},
-    {25000, "pc done a1 c=36 u=58 |"},
-    {30000, "cloud working b2 | Apagando out/"},
-    {32000, "phone done c3 |"},
-    {34000, "cloud done b2 c=88 u=260 |"},
-    {40000, "reset"},
+    // Uma cena para cada tipo de trabalho.
+    {4500, "pc working a1 k=read | Lendo render.cpp"},
+    {8000, "pc working a1 k=code c=18 u=21 | Editando render.cpp"},
+    {11500, "pc working a1 k=run | Rodando make test"},
+    {15000, "pc working a1 k=web | Pesquisando ST7789"},
+    {18000, "pc working a1 k=agent a=3 c=24 u=40 | Agente: revisar o desenho"},
+    {21500, "pc working a1 k=other a=0 | Consultando a agenda"},
+    // E uma para cada origem.
+    {24500, "pc thinking a1"},
+    {25000, "cloud working b2 p=notas k=run c=55 u=210 | Rodando os testes"},
+    {29000, "cloud thinking b2"},
+    {29500, "phone working c3 p=cardapio k=code c=71 u=96 | Editando menu.json"},
+    {33000, "phone thinking c3"},
+    {33500, "pc working a1 k=run | Rodando make flash"},
+    {35000, "pc waiting a1"},
+    {40000, "pc working a1 c=31 u=47 l=44 | Rodando make flash"},
+    {42000, "cloud waiting b2 c=86 | Posso apagar a pasta out/ e tudo o que est\xC3\xA1 dentro dela?"},
+    {46000, "cloud done b2 c=88 u=260 |"},
+    {47000, "phone done c3 |"},
+    {48000, "pc done a1 c=36 u=58 | Pronto, gravado na placa."},
+    {56000, "reset"},
 };
 constexpr size_t kDemoCues = sizeof(kDemo) / sizeof(kDemo[0]);
-constexpr uint32_t kDemoMs = 44000;
+constexpr uint32_t kDemoMs = 60000;
 
 bool demo_on = false;
 uint32_t demo_start = 0;

@@ -70,6 +70,17 @@ def tool_text:
   else $tool // ""
   end;
 
+# O tipo de trabalho escolhe a cena do boneco no painel.
+def tool_kind:
+  .tool_name as $tool |
+  if $tool == "Bash" then "run"
+  elif $tool == "Edit" or $tool == "MultiEdit" or $tool == "NotebookEdit" or $tool == "Write" then "code"
+  elif $tool == "Read" or $tool == "Grep" or $tool == "Glob" then "read"
+  elif $tool == "WebSearch" or $tool == "WebFetch" then "web"
+  elif $tool == "Agent" or $tool == "Task" then "agent"
+  else "other"
+  end;
+
 (if $state == "working" and (.tool_name == "AskUserQuestion" or .tool_name == "ExitPlanMode")
  then "waiting" else $state end) as $out |
 
@@ -92,7 +103,8 @@ def tool_text:
 
 (.session_id // "-")[0:8],
 (if $state == "stats" then "info" else $out end),
-([ (if $project != "" then "p=" + $project else empty end) ] + $stats | map(" " + .) | join("")),
+([ (if $project != "" then "p=" + $project else empty end),
+   (if $out == "working" then "k=" + tool_kind else empty end) ] + $stats | map(" " + .) | join("")),
 (if $text == null then "" else "| " + ($text | clean | cut(90)) end)
 '
 
