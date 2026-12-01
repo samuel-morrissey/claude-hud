@@ -65,9 +65,12 @@ if [ "$what" != wifi ]; then
 fi
 
 if [ "$what" != relay ]; then
+  # Sem terminal não há a quem perguntar, e a rede seria gravada em branco.
+  [ -t 0 ] || fail "Rode em um terminal: o nome e a senha do Wi-Fi são digitados."
   read -r -p "Nome da rede Wi-Fi (2,4 GHz): " ssid
   read -r -s -p "Senha: " password
   echo
+  [ -n "$ssid" ] || fail "O nome da rede não pode ficar vazio."
   command_ok "set ssid $ssid" || fail "A placa não aceitou o nome da rede."
   command_ok "set pass $password" || fail "A placa não aceitou a senha."
   echo "Wi-Fi gravado: $ssid"
