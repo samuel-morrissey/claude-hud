@@ -75,6 +75,7 @@ do que ela faz ou pergunta e todas as medidas.
 | ----------- | ------------------------------------------------------------- |
 | Toque       | Destaca a sessão seguinte; depois da última, volta à mais urgente |
 | Toque longo | Troca entre o painel geral e o detalhe                        |
+| 3 segundos  | Vira a tela de cabeça para baixo; a placa lembra da escolha   |
 
 Sem toques por 30 segundos, o destaque volta sozinho para a sessão mais
 urgente.
@@ -242,7 +243,7 @@ Com a placa no USB, a serial aceita os mesmos eventos e mais:
 | `set <item> <valor>` | grava `ssid`, `pass`, `host` ou `token`        |
 | `apply`              | reconecta com o que foi gravado                |
 | `status`             | estado da rede, sem revelar senha nem segredo  |
-| `click`, `hold`      | no painel, o mesmo que um toque curto ou longo no botão |
+| `click`, `hold`, `flip` | no painel, o mesmo que um toque curto, longo ou de 3 segundos no botão |
 
 `tools/shot.py tela.png` pede um `shot` à placa e grava a imagem.
 

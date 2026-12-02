@@ -11,7 +11,8 @@
 //   set <item> <valor>  grava ssid, pass, host ou token da rede
 //   apply               reconecta com o que foi gravado
 //   status              descreve o estado da rede
-//   click, hold         no painel, o mesmo que um toque curto ou longo no botão
+//   click, hold, flip   no painel, o mesmo que um toque curto, longo ou de 3
+//                       segundos no botão
 
 #include <Arduino.h>
 

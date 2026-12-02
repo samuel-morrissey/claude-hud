@@ -21,8 +21,10 @@ constexpr uint8_t RAMWR = 0x2C;
 constexpr uint8_t MADCTL = 0x36;
 constexpr uint8_t COLMOD = 0x3A;
 
-// Deitado: troca linhas por colunas e espelha um dos eixos.
-constexpr uint8_t kMadctl = LCD_ROTATE_180 ? 0xA0 : 0x60;
+// Deitado: troca linhas por colunas e espelha um dos eixos. Qual dos dois
+// decide o lado que fica para cima. O recorte visível é o mesmo nos dois casos:
+// a área fica no meio da memória do controlador.
+uint8_t madctl(bool flipped) { return (LCD_ROTATE_180 != 0) != flipped ? 0xA0 : 0x60; }
 
 using hud::wide::H;
 using hud::wide::W;
@@ -61,7 +63,7 @@ void window() {
 
 }  // namespace
 
-void begin() {
+void begin(bool flipped) {
   pinMode(SD_PIN_CS, OUTPUT);
   digitalWrite(SD_PIN_CS, HIGH);
   pinMode(LCD_PIN_CS, OUTPUT);
@@ -91,7 +93,8 @@ void begin() {
   open();
   const uint8_t colmod = 0x55;  // 16 bits por pixel
   command(COLMOD, &colmod, 1);
-  command(MADCTL, &kMadctl, 1);
+  const uint8_t direction = madctl(flipped);
+  command(MADCTL, &direction, 1);
   command(LCD_INVERT ? INVON : INVOFF);
   command(NORON);
   close();
@@ -124,6 +127,13 @@ void push(const uint16_t* fb) {
     }
     SPI.writeBytes(chunk, rows * W * 2);
   }
+  close();
+}
+
+void flip(bool flipped) {
+  const uint8_t direction = madctl(flipped);
+  open();
+  command(MADCTL, &direction, 1);
   close();
 }
 

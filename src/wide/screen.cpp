@@ -2,6 +2,8 @@
 
 #include "../screen.h"
 
+#include <Preferences.h>
+
 #include "config.h"
 #include "lcd.h"
 #include "render.h"
@@ -15,6 +17,7 @@ using hud::wide::W;
 constexpr uint32_t kFrameMs = 50;
 constexpr uint32_t kDebounceMs = 30;
 constexpr uint32_t kHoldMs = 600;
+constexpr uint32_t kFlipMs = 3000;
 // Sem toques por este tempo, o destaque volta para a sessão mais urgente.
 constexpr uint32_t kPinMs = 30 * 1000;
 
@@ -50,21 +53,48 @@ void click(uint32_t now) {
 // Toque longo: troca de página.
 void hold() { page = page == hud::wide::Page::Dash ? hud::wide::Page::Detail : hud::wide::Page::Dash; }
 
+// A placa pode ficar com o cabo para qualquer lado: a escolha fica gravada.
+bool flipped = false;
+
+bool load_flipped() {
+  Preferences prefs;
+  if (!prefs.begin("hud-ui", true)) return false;
+  const bool value = prefs.isKey("flip") && prefs.getBool("flip");
+  prefs.end();
+  return value;
+}
+
+// Toque de 3 segundos: vira a tela de cabeça para baixo.
+void flip() {
+  flipped = !flipped;
+  lcd::flip(flipped);
+  Preferences prefs;
+  if (prefs.begin("hud-ui", false)) {
+    prefs.putBool("flip", flipped);
+    prefs.end();
+  }
+}
+
 bool button_down = false;
-bool button_held = false;
+bool button_flipped = false;
 uint32_t button_changed = 0;
 
+// O toque longo só vale ao soltar: até lá, ainda pode virar o de 3 segundos.
 void read_button(uint32_t now) {
   const bool down = digitalRead(BUTTON_PIN) == LOW;
   if (down != button_down) {
     if (now - button_changed < kDebounceMs) return;
+    const uint32_t held = now - button_changed;
     button_changed = now;
     button_down = down;
-    if (!down && !button_held) click(now);
-    button_held = false;
-  } else if (down && !button_held && now - button_changed >= kHoldMs) {
-    button_held = true;
-    hold();
+    if (!down && !button_flipped) {
+      if (held >= kHoldMs) hold();
+      else click(now);
+    }
+    button_flipped = false;
+  } else if (down && !button_flipped && now - button_changed >= kFlipMs) {
+    button_flipped = true;
+    flip();
   }
 }
 
@@ -139,7 +169,8 @@ void play_demo(uint32_t now) {
 
 void begin() {
   pinMode(BUTTON_PIN, INPUT_PULLUP);
-  lcd::begin();
+  flipped = load_flipped();
+  lcd::begin(flipped);
   set_led({0, 0, 0});
 }
 
@@ -195,6 +226,7 @@ void shot(Print& out) {
 bool command(const char* text, uint32_t now) {
   if (strcmp(text, "click") == 0) click(now);
   else if (strcmp(text, "hold") == 0) hold();
+  else if (strcmp(text, "flip") == 0) flip();
   else return false;
   return true;
 }
